@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#070b18">
-  <meta name="description" content="Kiln is a private AI workspace in your browser. Download a small chat model once, chat offline, browse image models, and fine-tune your own model on a free cloud GPU.">
+  <meta name="description" content="Kiln is a private AI workspace in your browser. Download a small chat model once, chat offline, and fine-tune your own model on a free cloud GPU.">
   <title>Kiln — private AI chat in your browser</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236a5cff'/%3E%3Cstop offset='1' stop-color='%23b06bff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M16 5.5c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 1.6-5 3.2-6.6.2 2 1 3.2 2 4-.4-4 .5-7.2.8-10.4z' fill='%23fff'/%3E%3C/svg%3E">
   <script>
@@ -27,7 +27,7 @@
   root.dataset.dayHue = String(hue);
 })();
   </script>
-  <link rel="stylesheet" href="chat.css?v=20261227g">
+  <link rel="stylesheet" href="chat.css?v=20261227i">
 </head>
 <body class="chat-body">
   <a class="skip" href="#input">Skip to chat</a>
@@ -57,17 +57,6 @@
             <small>Chat models that download once and then run offline</small>
           </span>
           <em class="mod-meta" id="models-count"></em>
-        </button>
-
-        <button class="mod" id="open-image" type="button">
-          <span class="mod-ico mod-ico-rose" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4.5 17 4.6-4.4 3.2 3 2.5-2.3 4.7 4.2"/></svg>
-          </span>
-          <span class="mod-text">
-            <strong>Image</strong>
-            <small>Text-to-image models and what they would need here</small>
-          </span>
-          <em class="mod-meta">4 listed</em>
         </button>
 
         <a class="mod" href="cloud.html">
@@ -196,12 +185,8 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </header>
-    <div class="sheet-tabs" role="tablist" aria-label="Model type">
-      <button class="sheet-tab" id="tab-chat" type="button" role="tab" aria-selected="true" aria-controls="panel-chat">Chat <em id="tab-chat-count">8</em></button>
-      <button class="sheet-tab" id="tab-image" type="button" role="tab" aria-selected="false" aria-controls="panel-image">Image <em id="tab-image-count">4</em></button>
-    </div>
     <div class="sheet-body">
-      <div class="sheet-panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
+      <div class="sheet-panel" id="panel-chat">
         <div id="model-groups"></div>
         <div class="sheet-alt">
           <button class="local-file" id="local-file-btn" type="button">
@@ -214,13 +199,6 @@
         </div>
         <p class="sheet-note" id="sheet-note"></p>
       </div>
-      <div class="sheet-panel" id="panel-image" role="tabpanel" aria-labelledby="tab-image" hidden>
-        <div class="img-note">
-          <strong>Listed for reference, not run here yet.</strong>
-          <p>Text-to-image models that work offline do exist, but they are 10&ndash;100&times; heavier than the chat models above: the smallest is still about 2.4 GB and needs WebGPU with a capable graphics card. Kiln does not bundle an image engine yet, so these cards show what each model is and what it would take. <a href="docs.html#image">Read more</a></p>
-        </div>
-        <ul class="model-list image-list" id="image-list"></ul>
-      </div>
     </div>
     <footer class="sheet-foot" id="sheet-foot">
       <span id="storage-info">Nothing stored yet</span>
@@ -230,6 +208,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="kiln-chat.js?v=20261227g"></script>
+  <script type="module" src="kiln-chat.js?v=20261227i"></script>
 </body>
 </html>

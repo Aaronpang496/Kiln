@@ -1,7 +1,7 @@
 /*! Kiln chat script - single-file bundle for index.html.
  *  Sections: site.config.js, models.js, chat.js.
  *  The wllama engine is the vendored pair index.js + wllama.wasm next to this file. */
-import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261227g";
+import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261227i";
 
 /* ============================================================
    site.config.js
@@ -81,10 +81,6 @@ const cloud = {
 // Chat models are small GGUF files that run inside the browser tab. Sizes are
 // the real file sizes on Hugging Face (checked at build time) so progress and
 // storage numbers match what is downloaded.
-//
-// Image models are listed so people can see what exists and what it would take
-// to run one. They are not downloaded or run by Kiln yet: see the `available`
-// flag and the copy in the Image panel.
 
 const MODELS = [
   {
@@ -192,77 +188,12 @@ const MODEL_GROUPS = [
   { id: "capable", label: "More capable", hint: "About 2 GB — slower, and needs 4 GB or more free memory", ids: ["llama-3.2-3b", "qwen2.5-3b"] },
 ];
 
-// Image models: a catalogue for reference. `available: false` means Kiln does
-// not download or run it in the browser yet (see the Image panel copy).
-const IMAGE_MODELS = [
-  {
-    id: "sd-turbo",
-    name: "SD-Turbo",
-    family: "Stable Diffusion Turbo",
-    params: "0.9B",
-    size: "about 2.4 GB",
-    steps: "1–4 steps",
-    needs: "WebGPU and a GPU with 6 GB+ memory",
-    repo: "Sandy231/sd-turbo-onnx-webgpu-fp16",
-    repoLabel: "ONNX conversion on Hugging Face",
-    license: "Stability AI license",
-    blurb: "The fastest option: a recognisable picture from a short prompt in a single pass, though faces and text come out soft.",
-    available: false,
-  },
-  {
-    id: "sdxl-turbo",
-    name: "SDXL-Turbo",
-    family: "Stable Diffusion XL Turbo",
-    params: "3.5B",
-    size: "about 7 GB",
-    steps: "1–4 steps",
-    needs: "WebGPU and a GPU with 10 GB+ memory",
-    repo: "stabilityai/sdxl-turbo",
-    repoLabel: "stabilityai/sdxl-turbo",
-    license: "Stability AI license",
-    blurb: "Sharper 1024 px images than SD-Turbo with the same few-step speed. Heavy for a browser tab.",
-    available: false,
-  },
-  {
-    id: "flux-schnell",
-    name: "FLUX.1 schnell",
-    family: "FLUX.1 [schnell]",
-    params: "12B",
-    size: "about 23 GB",
-    steps: "1–4 steps",
-    needs: "A desktop GPU; not realistic in a browser today",
-    repo: "black-forest-labs/FLUX.1-schnell",
-    repoLabel: "black-forest-labs/FLUX.1-schnell",
-    license: "Apache 2.0",
-    blurb: "Excellent prompt following and readable lettering in images. Far too large for an in-browser download.",
-    available: false,
-  },
-  {
-    id: "sd-1.5",
-    name: "Stable Diffusion 1.5",
-    family: "Stable Diffusion v1.5",
-    params: "0.9B",
-    size: "about 2 GB",
-    steps: "20–30 steps",
-    needs: "WebGPU; slow without one",
-    repo: "stable-diffusion-v1-5/stable-diffusion-v1-5",
-    repoLabel: "stable-diffusion-v1-5",
-    license: "CreativeML OpenRAIL-M",
-    blurb: "The classic the others were distilled from. Flexible and well documented, but much slower per image.",
-    available: false,
-  },
-];
-
 function modelUrl(model) {
   return `https://huggingface.co/${model.repo}/resolve/main/${model.file}`;
 }
 
 function modelById(id) {
   return MODELS.find((m) => m.id === id) || null;
-}
-
-function huggingFacePage(repo) {
-  return `https://huggingface.co/${repo}`;
 }
 
 function formatSize(bytes) {
@@ -342,7 +273,6 @@ const state = {
   gen: null, // AbortController
   progress: new Map(), // catalog id -> { loaded, total }
   streamEl: null,
-  sheetTab: "chat", // "chat" | "image"
 };
 
 /* ---------- Elements ---------- */
@@ -380,12 +310,7 @@ const sheetScrim = $("#sheet-scrim");
 const sheetTitle = $("#sheet-title");
 const sheetLede = $("#sheet-lede");
 const sheetFoot = $("#sheet-foot");
-const tabChat = $("#tab-chat");
-const tabImage = $("#tab-image");
-const panelChat = $("#panel-chat");
-const panelImage = $("#panel-image");
 const modelGroups = $("#model-groups");
-const imageList = $("#image-list");
 const sheetNote = $("#sheet-note");
 const storageInfo = $("#storage-info");
 const removeAllBtn = $("#remove-all");
@@ -1165,7 +1090,7 @@ function renderPrompts() {
     }
     btn.addEventListener("click", () => {
       if (!isModelReady()) {
-        openSheet("chat");
+        openSheet();
         prefill(text);
         setNotice("Pick a model first. This prompt is waiting in the message box.", "ok");
         return;
@@ -1367,10 +1292,7 @@ function renderAll() {
   renderChip();
   renderComposer();
   renderDock();
-  if (!sheet.hidden) {
-    if (state.sheetTab === "image") renderImageModels();
-    else renderModels();
-  }
+  if (!sheet.hidden) renderModels();
 }
 
 /* ---------- Rendering: model sheet ---------- */
@@ -1509,77 +1431,12 @@ function renderModels() {
   if (loadedInUse && removable === 0 && state.installed.size === 1) removeAllBtn.hidden = true;
 }
 
-function renderImageModels() {
-  imageList.replaceChildren();
-  for (const model of IMAGE_MODELS) {
-    const li = make("li", "model image-model");
-    li.dataset.id = model.id;
-
-    const top = make("div", "model-top");
-    const titleWrap = make("div");
-    const h3 = make("h3");
-    h3.append(document.createTextNode(model.name));
-    const tag = make("span", "model-tag is-soon");
-    tag.textContent = model.available ? "Available" : "Not in this build";
-    h3.append(tag);
-    const meta = make("p", "model-meta");
-    meta.textContent = `${model.family} · ${model.params} parameters · ${model.size} download · ${model.steps} · ${model.license}`;
-    titleWrap.append(h3, meta);
-    top.append(titleWrap);
-    li.append(top);
-
-    const blurb = make("p", "model-blurb");
-    blurb.textContent = model.blurb;
-    li.append(blurb);
-
-    const needs = make("p", "image-needs");
-    const needsLabel = make("span", "image-needs-label");
-    needsLabel.textContent = "Would need";
-    const needsValue = make("span");
-    needsValue.textContent = model.needs;
-    needs.append(needsLabel, needsValue);
-    li.append(needs);
-
-    const foot = make("div", "model-foot");
-    const link = make("a", "btn btn-small btn-quiet");
-    link.href = huggingFacePage(model.repo);
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.title = model.repo;
-    link.textContent = "View on Hugging Face";
-    foot.append(link);
-    li.append(foot);
-
-    imageList.append(li);
-  }
-}
-
 /* ---------- Sheet + sidebar open/close ---------- */
-function setSheetTab(tab) {
-  const next = tab === "image" ? "image" : "chat";
-  const isImage = next === "image";
-  state.sheetTab = next;
-  tabChat.setAttribute("aria-selected", String(!isImage));
-  tabImage.setAttribute("aria-selected", String(isImage));
-  tabChat.tabIndex = isImage ? -1 : 0;
-  tabImage.tabIndex = isImage ? 0 : -1;
-  panelChat.hidden = isImage;
-  panelImage.hidden = !isImage;
-  sheetFoot.hidden = isImage;
-  sheetTitle.textContent = isImage ? "Image models" : "Choose a model";
-  sheetLede.textContent = isImage
-    ? "Text-to-image models that run offline, and what each one would need to run here."
-    : "A chat model downloads once and is kept by your browser. After that, chat works offline.";
-  if (isImage) renderImageModels();
-  else renderModels();
-}
-
 let lastFocus = null;
-function openSheet(tab = "chat") {
-  const wanted = tab === "image" ? "image" : "chat";
-  if (!sheet.hidden) { setSheetTab(wanted); return; }
+function openSheet() {
+  if (!sheet.hidden) return;
   lastFocus = document.activeElement;
-  setSheetTab(wanted);
+  renderModels();
   sheet.hidden = false;
   sheetScrim.hidden = false;
   $("#sheet-close").focus({ preventScroll: true });
@@ -1621,20 +1478,8 @@ async function copyText(text) {
 
 /* ---------- Events ---------- */
 $("#new-chat").addEventListener("click", newChat);
-$("#open-models").addEventListener("click", () => { closeSidebar(); openSheet("chat"); });
-$("#open-image").addEventListener("click", () => { closeSidebar(); openSheet("image"); });
-tabChat.addEventListener("click", () => setSheetTab("chat"));
-tabImage.addEventListener("click", () => setSheetTab("image"));
-for (const tab of [tabChat, tabImage]) {
-  tab.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    const next = state.sheetTab === "chat" ? "image" : "chat";
-    setSheetTab(next);
-    (next === "image" ? tabImage : tabChat).focus();
-  });
-}
-chip.addEventListener("click", () => openSheet("chat"));
+$("#open-models").addEventListener("click", () => { closeSidebar(); openSheet(); });
+chip.addEventListener("click", openSheet);
 $("#sheet-close").addEventListener("click", closeSheet);
 sheetScrim.addEventListener("click", closeSheet);
 scrim.addEventListener("click", closeSidebar);
@@ -1702,10 +1547,6 @@ async function boot() {
   if (bootWarn) bootWarn.hidden = true;
   renderPrompts();
   renderAll();
-  const chatCount = $("#tab-chat-count");
-  const imageCount = $("#tab-image-count");
-  if (chatCount) chatCount.textContent = String(MODELS.length);
-  if (imageCount) imageCount.textContent = String(IMAGE_MODELS.length);
   if (repoReady) $("#colab-meta").textContent = "Colab + Kaggle";
   else $("#colab-meta").textContent = "Colab";
 
@@ -1759,7 +1600,7 @@ async function boot() {
   // Land the person on the local-file card so they can pick the kiln_model.gguf
   // their notebook exported. The file picker itself needs a real click.
   if (openGgufRequested() && !state.busy) {
-    openSheet("chat");
+    openSheet();
     const picker = $("#local-file-btn");
     if (picker) {
       picker.classList.add("is-highlight");

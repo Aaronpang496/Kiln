@@ -27,7 +27,7 @@
   root.dataset.dayHue = String(hue);
 })();
   </script>
-  <link rel="stylesheet" href="pages.css?v=20261227g">
+  <link rel="stylesheet" href="pages.css?v=20261227i">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -74,6 +74,135 @@
           <span class="pill"><i></i>Qwen2.5 0.5B / 1.5B or SmolLM2</span>
           <span class="pill"><i></i>Tuned GGUF, adapter and log stay yours</span>
         </div>
+      </div>
+    </section>
+
+    <!-- ================= Training settings ================= -->
+    <section class="section setup-section" id="settings" aria-labelledby="settings-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="section-kicker">Training settings</p>
+          <h2 id="settings-title">Choose your run here, before Colab.</h2>
+          <p>Pick the base model, your data and a test prompt on this page. <strong>Download settings</strong> saves them as a small <code>kiln_config.json</code>; upload that file to Colab and the notebook uses it instead of its own form. Nothing is trained or sent anywhere from here.</p>
+        </div>
+
+        <form class="setup" id="setup" novalidate>
+          <div class="setup-main">
+            <fieldset class="setup-block">
+              <legend>Base model</legend>
+              <p class="setup-hint">What the notebook fine-tunes. All three fit easily on a free T4 GPU.</p>
+              <div class="opt-list">
+                <label class="opt">
+                  <input type="radio" name="base_model" value="Qwen/Qwen2.5-0.5B-Instruct" checked>
+                  <span class="opt-body">
+                    <span class="opt-top"><span class="opt-name">Qwen2.5 0.5B</span><span class="opt-tag">Fastest</span></span>
+                    <span class="opt-desc">Quickest to train, and its GGUF is the easiest to run in a browser tab. A good first run.</span>
+                  </span>
+                </label>
+                <label class="opt">
+                  <input type="radio" name="base_model" value="Qwen/Qwen2.5-1.5B-Instruct">
+                  <span class="opt-body">
+                    <span class="opt-top"><span class="opt-name">Qwen2.5 1.5B</span><span class="opt-tag">Best answers</span></span>
+                    <span class="opt-desc">The strongest replies of the three. Trains slower and the GGUF is over a gigabyte, so chat with it on a laptop or a recent phone.</span>
+                  </span>
+                </label>
+                <label class="opt">
+                  <input type="radio" name="base_model" value="HuggingFaceTB/SmolLM2-360M-Instruct">
+                  <span class="opt-body">
+                    <span class="opt-top"><span class="opt-name">SmolLM2 360M</span><span class="opt-tag">Tiniest</span></span>
+                    <span class="opt-desc">The smallest GGUF and the lightest on memory. Simple answers only, and it drifts off-topic more easily.</span>
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="setup-block">
+              <legend>Data</legend>
+              <p class="setup-hint">What the model learns from: CSV columns such as <code>question,answer</code>, or JSON chat messages. See the <a href="docs.html#datasets">accepted formats</a>.</p>
+              <div class="seg" role="presentation">
+                <label class="seg-opt"><input type="radio" name="data_source" value="bundled" checked><span>Bundled sample</span></label>
+                <label class="seg-opt"><input type="radio" name="data_source" value="upload"><span>Upload my file in Colab</span></label>
+              </div>
+              <p class="setup-hint" id="setup-data-note">Six sample rows, enough for a first test run. No file needed.</p>
+            </fieldset>
+
+            <fieldset class="setup-block">
+              <legend>Test prompt</legend>
+              <p class="setup-hint">The question the notebook asks your tuned model at the end, so you can read an answer before downloading anything.</p>
+              <input class="setup-input" id="setup-prompt" name="test_prompt" type="text" maxlength="200" value="What is Kiln?" placeholder="What is Kiln?" autocomplete="off" spellcheck="false" aria-describedby="setup-prompt-count">
+              <p class="setup-hint setup-count" id="setup-prompt-count">12 / 200</p>
+            </fieldset>
+          </div>
+
+          <div class="setup-side">
+            <h3 class="setup-side-title">Training recipe</h3>
+
+            <div class="field">
+              <div class="field-top"><label for="setup-epochs">Epochs</label><output id="setup-epochs-out" for="setup-epochs">2</output></div>
+              <input class="range" type="range" id="setup-epochs" name="epochs" min="1" max="4" step="1" value="2">
+              <p class="setup-hint">How many times the model reads your examples. Three or more can overfit a small file.</p>
+            </div>
+
+            <div class="field">
+              <div class="field-top"><label for="setup-maxlen">Max length</label><output id="setup-maxlen-out" for="setup-maxlen">512</output></div>
+              <input class="range" type="range" id="setup-maxlen" name="max_len" min="128" max="1024" step="128" value="512">
+              <p class="setup-hint">Longest question plus answer, in tokens. Shorter examples train faster.</p>
+            </div>
+
+            <div class="field">
+              <div class="field-top"><span class="field-label" id="setup-rank-label">LoRA rank</span><output id="setup-rank-out">16</output></div>
+              <div class="seg seg-3" role="radiogroup" aria-labelledby="setup-rank-label">
+                <label class="seg-opt"><input type="radio" name="lora_r" value="8"><span>8</span></label>
+                <label class="seg-opt"><input type="radio" name="lora_r" value="16" checked><span>16</span></label>
+                <label class="seg-opt"><input type="radio" name="lora_r" value="32"><span>32</span></label>
+              </div>
+              <p class="setup-hint">How much the adapter can learn. 16 suits small files; 32 only helps with a few hundred examples.</p>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="setup-lr">Learning rate</label>
+                <select id="setup-lr" name="learning_rate">
+                  <option value="0.0001">0.0001 &middot; gentle</option>
+                  <option value="0.0002" selected>0.0002 &middot; default</option>
+                  <option value="0.0005">0.0005 &middot; quicker</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="setup-quant">GGUF compression</label>
+                <select id="setup-quant" name="quant_type">
+                  <option value="Q4_K_M" selected>Q4_K_M &middot; smallest</option>
+                  <option value="Q8_0">Q8_0 &middot; sharper</option>
+                  <option value="f16">f16 &middot; uncompressed</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="toggle">
+              <input type="checkbox" id="setup-export" name="export_gguf" checked>
+              <span class="toggle-track" aria-hidden="true"><i></i></span>
+              <span class="toggle-text"><b>Export a chat-ready GGUF</b><small>Cell 8 merges, converts and compresses your model into <code>kiln_model.gguf</code>.</small></span>
+            </label>
+          </div>
+
+          <div class="setup-foot">
+            <p class="setup-summary" id="setup-summary" aria-live="polite">Qwen2.5 0.5B &middot; 2 epochs &middot; rank 16 &middot; Q4_K_M &middot; GGUF about 490 MB</p>
+            <div class="setup-actions">
+              <button class="btn btn-quiet" id="setup-reset" type="button">Reset to defaults</button>
+              <button class="btn btn-ember" id="setup-download" type="submit">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>
+                Download settings
+              </button>
+            </div>
+            <p class="setup-msg" id="setup-msg" role="status" hidden></p>
+          </div>
+        </form>
+
+        <ol class="setup-steps">
+          <li><b>Download settings</b><span>saves <code>kiln_config.json</code>, a few hundred bytes, to your device.</span></li>
+          <li><b>Put it in Colab first</b><span>open the notebook, tap the folder icon in the left sidebar and upload <code>kiln_config.json</code>.</span></li>
+          <li><b>Run all</b><span>cell 1 reads the file and replaces its own form values. Training, export and downloads work as before.</span></li>
+        </ol>
       </div>
     </section>
 
@@ -266,7 +395,7 @@
           <article class="panel step-card">
             <span class="step-num">02</span>
             <h3>Run all cells</h3>
-            <p>The third cell asks for your data: press Enter to use the bundled six-row sample for a first test, or upload a CSV or JSON file in one of the <a href="docs.html#datasets">accepted formats</a>. Cell 1 is where you can change the base model, epochs or LoRA rank.</p>
+            <p>Set the <a href="#settings">training settings</a> above first if you like, then upload <code>kiln_config.json</code> to the notebook's Files panel. The first cell is a tap-only form (base model, data, test prompt, epochs) and reads your settings file when it is there. For data, choose the bundled six-row sample for a first test, or <em>Upload my CSV / JSON file</em> in one of the <a href="docs.html#datasets">accepted formats</a>.</p>
             <span class="pill"><i></i>A few minutes&ndash;half an hour on a T4</span>
           </article>
           <article class="panel step-card">
@@ -294,8 +423,8 @@
             <tbody>
               <tr>
                 <td>1 &middot; Configuration</td>
-                <td>Sets the base model, epochs, LoRA rank, learning rate, max length and seed in one place, plus whether to export a GGUF and the quantisation type.</td>
-                <td class="num">Defaults: Qwen2.5 1.5B &middot; 2 epochs &middot; r=16 &middot; 2e-4 &middot; Q4_K_M</td>
+                <td>A Colab form: base model, data source, test prompt, epochs, LoRA rank, learning rate, max length and whether to export a GGUF. If <code>kiln_config.json</code> (from the <a href="#settings">settings panel</a>) is in the notebook's files, its values replace the form.</td>
+                <td class="num">Defaults: Qwen2.5 0.5B &middot; 2 epochs &middot; r=16 &middot; 2e-4 &middot; Q4_K_M</td>
               </tr>
               <tr>
                 <td>2 &middot; Install packages</td>
@@ -351,9 +480,9 @@
         <div class="grid-2">
           <div class="panel">
             <ul class="pick-list">
-              <li class="pick"><code>Qwen/Qwen2.5-0.5B-Instruct</code> <b>Fastest</b> <span class="pill" data-tone="ok"><i></i>Good first run</span></li>
-              <li class="pick"><code>HuggingFaceTB/SmolLM2-360M-Instruct</code> <b>Tiny</b> <span class="pill"><i></i>Runs even on CPU</span></li>
-              <li class="pick"><code>Qwen/Qwen2.5-1.5B-Instruct</code> <b>Notebook default</b> <span class="pill"><i></i>Best answers</span></li>
+              <li class="pick"><code>Qwen/Qwen2.5-0.5B-Instruct</code> <b>Fastest</b> <span class="pill" data-tone="ok"><i></i>Default &middot; good first run</span></li>
+              <li class="pick"><code>Qwen/Qwen2.5-1.5B-Instruct</code> <b>Best answers</b> <span class="pill"><i></i>GGUF about 1.1 GB</span></li>
+              <li class="pick"><code>HuggingFaceTB/SmolLM2-360M-Instruct</code> <b>Tiny</b> <span class="pill"><i></i>Smallest file</span></li>
               <li class="pick"><code>meta-llama/Llama-3.2-1B-Instruct</code> <b>Gated</b> <span class="pill" data-tone="warn"><i></i>Accept licence first</span></li>
             </ul>
             <p style="margin-top:14px" class="doc-small">Gated models need you to accept their licence on Hugging Face and sign in to Hugging Face from the notebook before cell 4 will load them. If in doubt, start with Qwen2.5 0.5B and the bundled sample data.</p>
@@ -391,7 +520,7 @@ model = PeftModel.from_pretrained(
               <li>Download <a href="kiln_finetune.ipynb" download>kiln_finetune.ipynb</a> from this page.</li>
               <li>Go to <a href="https://www.kaggle.com/code/new" target="_blank" rel="noopener">kaggle.com/code/new</a> and choose <em>File &rarr; Import notebook</em>.</li>
               <li>In the right-hand settings panel, set <strong>Accelerator</strong> to <em>GPU T4 x2</em> (or <em>GPU P100</em>) and switch <strong>Internet</strong> on.</li>
-              <li>Choose <em>Run all</em>. When asked, upload a CSV or JSON file or press Enter for the bundled sample.</li>
+              <li>Choose <em>Run all</em>. If the first cell's <em>Data</em> choice is <em>Upload my CSV / JSON file</em>, an upload button appears; otherwise the bundled sample is used.</li>
               <li>Download <code>kiln_adapter.zip</code> and <code>kiln_model.gguf</code> from the <em>Output</em> panel, unzip the zip, and load <code>kiln_training_log.json</code> into the studio above.</li>
               <li>Open <code>kiln_model.gguf</code> in <a href="index.html?open=gguf">Chat</a> with the <strong>GGUF file</strong> button to talk to your tuned model.</li>
             </ol>
@@ -436,6 +565,6 @@ model = PeftModel.from_pretrained(
     </div>
   </footer>
 
-  <script type="module" src="kiln-pages.js?v=20261227g"></script>
+  <script type="module" src="kiln-pages.js?v=20261227i"></script>
 </body>
 </html>

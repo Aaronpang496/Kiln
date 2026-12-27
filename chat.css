@@ -138,7 +138,6 @@ svg { display: block; }
 }
 .mod-ico svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .mod-ico-blue { background: hsl(222 85% 62% / .16); color: var(--blue); }
-.mod-ico-rose { background: hsl(335 85% 66% / .15); color: var(--rose); }
 .mod-ico-mint { background: hsl(162 70% 55% / .14); color: var(--mint); }
 .mod-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .mod-text strong { font-size: .86rem; font-weight: 700; letter-spacing: -.005em; }
@@ -550,22 +549,6 @@ svg { display: block; }
 .sheet-head h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-style: italic; font-size: 1.9rem; line-height: 1.05; letter-spacing: -.01em; }
 .sheet-head p { margin: 6px 0 0; font-size: .85rem; color: var(--ink-2); line-height: 1.5; max-width: 60ch; }
 
-.sheet-tabs { display: flex; gap: 4px; padding: 0 22px; border-bottom: 1px solid var(--line); }
-.sheet-tab {
-  position: relative; display: inline-flex; align-items: center; gap: 7px;
-  padding: 10px 14px 12px; border: 0; background: none;
-  color: var(--ink-3); font-weight: 700; font-size: .86rem; cursor: pointer;
-  transition: color .15s;
-}
-.sheet-tab em { font-style: normal; font-family: var(--mono); font-size: 10px; padding: 2px 6px; border-radius: 999px; background: hsl(var(--hue) 30% 70% / .1); color: var(--ink-3); }
-.sheet-tab:hover { color: var(--ink-2); }
-.sheet-tab[aria-selected="true"] { color: var(--ink); }
-.sheet-tab[aria-selected="true"] em { background: hsl(calc(var(--hue-2) + 10) 85% 62% / .24); color: hsl(calc(var(--hue-2) + 25) 95% 86%); }
-.sheet-tab[aria-selected="true"]::after {
-  content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px;
-  background: var(--grad); box-shadow: 0 0 14px hsl(258 90% 62% / .8);
-}
-
 .sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 22px 20px; scrollbar-width: thin; scrollbar-color: hsl(var(--hue) 30% 60% / .3) transparent; }
 .sheet-panel { display: flex; flex-direction: column; gap: 18px; }
 
@@ -599,7 +582,6 @@ svg { display: block; }
   background: hsl(var(--hue) 30% 70% / .11); color: var(--ink-2); white-space: nowrap;
 }
 .model-tag.is-rec { background: var(--grad); color: #fff; box-shadow: 0 4px 14px -6px #6a5cff; }
-.model-tag.is-soon { background: hsl(36 90% 60% / .14); color: hsl(36 95% 80%); }
 .model-meta { margin: 6px 0 0; font-family: var(--mono); font-size: 10.5px; line-height: 1.55; color: var(--ink-3); }
 .model-blurb { margin: 0; font-size: .82rem; line-height: 1.5; color: var(--ink-2); flex: 1; }
 .model-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
@@ -611,19 +593,6 @@ svg { display: block; }
 .link-btn { padding: 4px 2px; border: 0; background: none; color: var(--ink-3); font-size: 11.5px; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
 .link-btn:hover { color: var(--rose); }
 .link-btn:disabled { opacity: .45; cursor: not-allowed; }
-
-.image-model .model-size { display: none; }
-.image-needs { margin: 0; display: flex; gap: 8px; align-items: baseline; padding: 8px 10px; border-radius: 10px; background: hsl(var(--hue) 45% 6% / .5); border: 1px solid var(--line); font-size: .78rem; line-height: 1.45; color: var(--ink-2); }
-.image-needs-label { flex: none; font-family: var(--mono); font-size: 10px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; padding-top: 1px; }
-
-.img-note {
-  padding: 13px 15px; border-radius: 14px;
-  border: 1px solid hsl(36 90% 60% / .28);
-  background: linear-gradient(135deg, hsl(36 90% 58% / .1), hsl(calc(var(--hue-2) + 14) 70% 50% / .08));
-  font-size: .82rem; line-height: 1.55; color: var(--ink-2);
-}
-.img-note strong { display: block; color: hsl(36 95% 82%); font-size: .86rem; margin-bottom: 3px; }
-.img-note p { margin: 0; }
 
 .sheet-alt { margin-top: 2px; }
 .local-file {
@@ -715,7 +684,6 @@ svg { display: block; }
   @keyframes sheet-up { from { transform: translateY(6%); opacity: 0; } }
   .sheet-head { padding: 16px 16px 10px; }
   .sheet-head h2 { font-size: 1.6rem; }
-  .sheet-tabs { padding: 0 12px; }
   .sheet-body { padding: 14px 14px 18px; }
   .model-list { grid-template-columns: minmax(0, 1fr); }
   .sheet-foot { padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }

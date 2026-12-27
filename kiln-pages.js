@@ -1,5 +1,5 @@
 /*! Kiln Train + Help scripts - single-file bundle for cloud.html and docs.html.
- *  Sections: site.config.js, page.js, studio.js. */
+ *  Sections: site.config.js, page.js, studio.js, settings.js. */
 
 /* ============================================================
    site.config.js
@@ -1117,4 +1117,202 @@ function hexToRgba(hex, alpha) {
   if (!m) return `rgba(255,255,255,${alpha})`;
   const n = parseInt(m[1], 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+
+/* ============================================================
+   settings.js — Training settings panel (cloud.html only)
+   ============================================================ */
+// Lets you set up a run on the Train page and download it as kiln_config.json.
+// kiln_finetune.ipynb (cell 1) reads that file when it sits in its working
+// directory (/content in Colab, /kaggle/working in Kaggle) and lets its values
+// win over the notebook's own form. Nothing is uploaded from this page: the
+// file only leaves as a download, and the choices are remembered in this
+// browser's localStorage (kiln.setup.v1) so they survive a reload.
+
+const SETUP_KEY = "kiln.setup.v1";
+const SETUP_DEFAULTS = {
+  base_model: "Qwen/Qwen2.5-0.5B-Instruct",
+  data_source: "bundled",
+  test_prompt: "What is Kiln?",
+  epochs: 2,
+  max_len: 512,
+  lora_r: 16,
+  learning_rate: 0.0002,
+  quant_type: "Q4_K_M",
+  export_gguf: true,
+};
+const SETUP_NAMES = {
+  "Qwen/Qwen2.5-0.5B-Instruct": "Qwen2.5 0.5B",
+  "Qwen/Qwen2.5-1.5B-Instruct": "Qwen2.5 1.5B",
+  "HuggingFaceTB/SmolLM2-360M-Instruct": "SmolLM2 360M",
+};
+// Roughly what kiln_model.gguf weighs for each base model, in GB (about the
+// same as the base model's own GGUF file on Hugging Face).
+const SETUP_SIZES = {
+  "Qwen/Qwen2.5-0.5B-Instruct": { Q4_K_M: 0.49, Q8_0: 0.53, f16: 0.99 },
+  "Qwen/Qwen2.5-1.5B-Instruct": { Q4_K_M: 1.12, Q8_0: 1.61, f16: 3.09 },
+  "HuggingFaceTB/SmolLM2-360M-Instruct": { Q4_K_M: 0.27, Q8_0: 0.39, f16: 0.72 },
+};
+
+const setupRoot = document.getElementById("setup");
+if (setupRoot) initSetup(setupRoot);
+
+function initSetup(form) {
+  const byId = (id) => document.getElementById(id);
+  const els = {
+    prompt: byId("setup-prompt"), promptCount: byId("setup-prompt-count"), dataNote: byId("setup-data-note"),
+    epochs: byId("setup-epochs"), epochsOut: byId("setup-epochs-out"),
+    maxlen: byId("setup-maxlen"), maxlenOut: byId("setup-maxlen-out"), rankOut: byId("setup-rank-out"),
+    lr: byId("setup-lr"), quant: byId("setup-quant"), exportBox: byId("setup-export"),
+    summary: byId("setup-summary"), reset: byId("setup-reset"), msg: byId("setup-msg"),
+  };
+
+  const clampNumber = (value, lo, hi, fallback) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+  };
+
+  /* ---------- read / write the form ---------- */
+  function read() {
+    const picked = (name) => form.querySelector(`input[name="${name}"]:checked`);
+    const base = picked("base_model");
+    const rank = picked("lora_r");
+    const prompt = String(els.prompt.value || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    return {
+      base_model: base && SETUP_NAMES[base.value] ? base.value : SETUP_DEFAULTS.base_model,
+      data_source: picked("data_source")?.value === "upload" ? "upload" : "bundled",
+      test_prompt: prompt || SETUP_DEFAULTS.test_prompt,
+      epochs: Math.round(clampNumber(els.epochs.value, 1, 4, SETUP_DEFAULTS.epochs)),
+      max_len: Math.round(clampNumber(els.maxlen.value, 128, 1024, SETUP_DEFAULTS.max_len) / 128) * 128,
+      lora_r: rank && [8, 16, 32].includes(Number(rank.value)) ? Number(rank.value) : SETUP_DEFAULTS.lora_r,
+      learning_rate: [0.0001, 0.0002, 0.0005].includes(Number(els.lr.value)) ? Number(els.lr.value) : SETUP_DEFAULTS.learning_rate,
+      quant_type: ["Q4_K_M", "Q8_0", "f16"].includes(els.quant.value) ? els.quant.value : SETUP_DEFAULTS.quant_type,
+      export_gguf: !!els.exportBox.checked,
+    };
+  }
+
+  function apply(cfg) {
+    const c = { ...SETUP_DEFAULTS, ...(cfg && typeof cfg === "object" ? cfg : {}) };
+    const setRadio = (name, value) => {
+      const inputs = [...form.querySelectorAll(`input[name="${name}"]`)];
+      if (!inputs.length) return;
+      let matched = false;
+      for (const input of inputs) {
+        input.checked = input.value === String(value);
+        if (input.checked) matched = true;
+      }
+      if (!matched) inputs[0].checked = true;
+    };
+    setRadio("base_model", SETUP_NAMES[c.base_model] ? c.base_model : SETUP_DEFAULTS.base_model);
+    setRadio("data_source", c.data_source === "upload" ? "upload" : "bundled");
+    setRadio("lora_r", [8, 16, 32].includes(Number(c.lora_r)) ? Number(c.lora_r) : SETUP_DEFAULTS.lora_r);
+    els.prompt.value = String(c.test_prompt || SETUP_DEFAULTS.test_prompt).slice(0, 200);
+    els.epochs.value = String(Math.round(clampNumber(c.epochs, 1, 4, SETUP_DEFAULTS.epochs)));
+    els.maxlen.value = String(Math.round(clampNumber(c.max_len, 128, 1024, SETUP_DEFAULTS.max_len) / 128) * 128);
+    els.lr.value = [0.0001, 0.0002, 0.0005].includes(Number(c.learning_rate))
+      ? String(Number(c.learning_rate)) : String(SETUP_DEFAULTS.learning_rate);
+    els.quant.value = ["Q4_K_M", "Q8_0", "f16"].includes(c.quant_type) ? c.quant_type : SETUP_DEFAULTS.quant_type;
+    els.exportBox.checked = c.export_gguf !== false;
+  }
+
+  /* ---------- remembered on this device only ---------- */
+  function loadStored() {
+    try {
+      const raw = localStorage.getItem(SETUP_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  }
+  function saveStored(cfg) {
+    try { localStorage.setItem(SETUP_KEY, JSON.stringify(cfg)); } catch { /* private window: simply not remembered */ }
+  }
+
+  /* ---------- labels and summary ---------- */
+  const fmtSize = (gb) => (!Number.isFinite(gb) ? "" : gb < 1 ? `${Math.round(gb * 1000)} MB` : `${gb.toFixed(1)} GB`);
+  const setFill = (input) => {
+    const min = Number(input.min), max = Number(input.max), value = Number(input.value);
+    const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
+    input.style.setProperty("--fill", `${pct}%`);
+  };
+
+  function say(text, tone) {
+    els.msg.hidden = !text;
+    els.msg.textContent = text || "";
+    els.msg.dataset.tone = tone || "";
+  }
+
+  function refresh({ persist = true } = {}) {
+    const cfg = read();
+    els.epochsOut.textContent = String(cfg.epochs);
+    els.maxlenOut.textContent = String(cfg.max_len);
+    els.rankOut.textContent = String(cfg.lora_r);
+    setFill(els.epochs);
+    setFill(els.maxlen);
+    els.promptCount.textContent = `${els.prompt.value.length} / 200`;
+    els.dataNote.textContent = cfg.data_source === "upload"
+      ? "The notebook shows an upload button in cell 3. Pick a CSV or JSON file there; nothing is chosen or sent from this page."
+      : "Six sample rows, enough for a first test run. No file needed.";
+    els.quant.disabled = !cfg.export_gguf;
+    const parts = [SETUP_NAMES[cfg.base_model], `${cfg.epochs} epoch${cfg.epochs === 1 ? "" : "s"}`, `rank ${cfg.lora_r}`];
+    if (cfg.export_gguf) parts.push(cfg.quant_type, `GGUF about ${fmtSize(SETUP_SIZES[cfg.base_model]?.[cfg.quant_type])}`);
+    else parts.push("no GGUF export");
+    els.summary.textContent = parts.join(" \u00b7 ");
+    if (persist) saveStored(cfg);
+    return cfg;
+  }
+
+  /* ---------- download kiln_config.json ---------- */
+  function download(cfg) {
+    const payload = {
+      format: "kiln.training-config.v1",
+      created: new Date().toISOString(),
+      base_model: cfg.base_model,
+      data_source: cfg.data_source,
+      test_prompt: cfg.test_prompt,
+      epochs: cfg.epochs,
+      lora_r: cfg.lora_r,
+      learning_rate: cfg.learning_rate,
+      max_len: cfg.max_len,
+      export_gguf: cfg.export_gguf,
+      quant_type: cfg.quant_type,
+    };
+    const text = JSON.stringify(payload, null, 2) + "\n";
+    const link = document.createElement("a");
+    link.download = "kiln_config.json";
+    link.rel = "noopener";
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    link.href = url;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const cfg = refresh({ persist: false });
+    try {
+      download(cfg);
+      saveStored(cfg);
+      say(
+        `Saved kiln_config.json for ${SETUP_NAMES[cfg.base_model]} (${cfg.epochs} epoch${cfg.epochs === 1 ? "" : "s"}). ` +
+        "Upload it to the notebook's Files panel first, then choose Run all.",
+        "ok"
+      );
+    } catch (error) {
+      say("This browser could not save the file. Try the Download settings button in Safari or Chrome.", "warn");
+    }
+  });
+
+  els.reset.addEventListener("click", () => {
+    apply(SETUP_DEFAULTS);
+    refresh();
+    say("Reset to the recommended defaults.", "ok");
+  });
+
+  const onEdit = () => { say(""); refresh(); };
+  form.addEventListener("input", onEdit);
+  form.addEventListener("change", onEdit);
+
+  apply(loadStored() || SETUP_DEFAULTS);
+  refresh({ persist: false });
 }
