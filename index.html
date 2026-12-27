@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#070b18">
+  <meta name="description" content="Kiln is a private AI workspace in your browser. Download a small chat model once, chat offline, browse image models, and fine-tune your own model on a free cloud GPU.">
+  <title>Kiln — private AI chat in your browser</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236a5cff'/%3E%3Cstop offset='1' stop-color='%23b06bff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M16 5.5c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 1.6-5 3.2-6.6.2 2 1 3.2 2 4-.4-4 .5-7.2.8-10.4z' fill='%23fff'/%3E%3C/svg%3E">
+  <script>
+// Daily backdrop tint. The ambient colour of every Kiln page is derived from
+// today's date, so the site looks a little different each day and the same for
+// everyone on that day. Loaded as a tiny classic script so the colour is set
+// before the first paint (no flash of the wrong tint).
+(function () {
+  var now = new Date();
+  var start = new Date(now.getFullYear(), 0, 1);
+  var day = Math.floor((now - start) / 86400000); // 0-based day of the year
+  // Golden-angle steps spread hues evenly; +206 starts in the cool blue range
+  // the layout was designed around, then drifts through the whole wheel.
+  var hue = Math.round((206 + day * 137.508) % 360);
+  var root = document.documentElement;
+  root.style.setProperty("--day-hue", String(hue));
+  root.style.setProperty("--day-hue-2", String((hue + 46) % 360));
+  root.style.setProperty("--day-hue-3", String((hue + 312) % 360));
+  root.dataset.dayHue = String(hue);
+})();
+  </script>
+  <link rel="stylesheet" href="chat.css?v=20261227g">
+</head>
+<body class="chat-body">
+  <a class="skip" href="#input">Skip to chat</a>
+  <div id="boot-warn" hidden role="alert" style="position:fixed;left:12px;right:12px;bottom:12px;z-index:300;padding:12px 16px;border-radius:14px;background:#2a1d0e;color:#ffe2b8;border:1px solid #b6792f;font:600 13px/1.45 system-ui,sans-serif">Kiln is taking longer than usual to start. If buttons do nothing, this browser may be running an older saved copy of the page &mdash; reload with Ctrl+Shift+R (or clear this site's data).</div>
+  <script>
+    setTimeout(function () {
+      if (window.__kilnBooted) return;
+      var el = document.getElementById("boot-warn");
+      if (el) el.hidden = false;
+    }, 6000);
+  </script>
+
+  <div class="app" id="app">
+    <aside class="side" id="side" aria-label="Menu">
+      <button class="new-chat" id="new-chat" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        New chat
+      </button>
+
+      <nav class="side-nav" aria-label="Workspace">
+        <button class="mod" id="open-models" type="button">
+          <span class="mod-ico mod-ico-blue" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3 3.5 7.2 12 11.4l8.5-4.2L12 3Z"/><path d="M3.5 12 12 16.2 20.5 12"/><path d="M3.5 16.6 12 20.8l8.5-4.2"/></svg>
+          </span>
+          <span class="mod-text">
+            <strong>Models</strong>
+            <small>Chat models that download once and then run offline</small>
+          </span>
+          <em class="mod-meta" id="models-count"></em>
+        </button>
+
+        <button class="mod" id="open-image" type="button">
+          <span class="mod-ico mod-ico-rose" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4.5 17 4.6-4.4 3.2 3 2.5-2.3 4.7 4.2"/></svg>
+          </span>
+          <span class="mod-text">
+            <strong>Image</strong>
+            <small>Text-to-image models and what they would need here</small>
+          </span>
+          <em class="mod-meta">4 listed</em>
+        </button>
+
+        <a class="mod" href="cloud.html">
+          <span class="mod-ico mod-ico-mint" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M9 3.5h6M10 3.5v5.2L5.2 17a2.2 2.2 0 0 0 1.9 3.3h9.8a2.2 2.2 0 0 0 1.9-3.3L14 8.7V3.5"/><path d="M7.5 14.5h9"/></svg>
+          </span>
+          <span class="mod-text">
+            <strong>Train a model</strong>
+            <small>Fine-tune on a free GPU with a live training dashboard</small>
+          </span>
+          <em class="mod-meta" id="colab-meta">Colab</em>
+        </a>
+      </nav>
+
+      <section class="chats-panel" aria-label="Chats">
+        <header class="chats-head">
+          <span class="chats-dot" aria-hidden="true"></span>
+          <span>Chats</span>
+          <button id="clear-chats" type="button" hidden>Clear all</button>
+        </header>
+        <ul class="chat-list" id="chat-list"></ul>
+        <p class="chat-list-empty" id="chat-list-empty">Your conversations will show up here.</p>
+      </section>
+
+      <div class="side-bottom">
+        <a class="side-help" href="docs.html">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h9.5L19 9v10.5H5z"/><path d="M14 4.5V9h5"/><path d="M8.5 13h7M8.5 16.5H13"/></svg>
+          <span>Help &amp; docs</span>
+          <svg class="side-help-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        </a>
+        <div class="side-foot">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>
+          <p><strong>Private by design.</strong> Chats and models stay in this browser.</p>
+        </div>
+      </div>
+    </aside>
+
+    <div class="scrim" id="scrim" hidden></div>
+
+    <main class="main">
+      <header class="top">
+        <button class="icon-btn menu-toggle" id="menu-toggle" type="button" aria-label="Open menu" aria-controls="side" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <a class="top-brand" href="index.html" aria-label="Kiln home">
+          <span class="top-brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 28 32"><path d="M14 1.5c1.2 6.4 8.8 9.6 8.8 18.2A8.8 8.8 0 0 1 14 28.5a8.8 8.8 0 0 1-8.8-8.8c0-3.7 1.9-6.4 4.2-8.7.2 3 1.3 4.8 2.7 5.8-.5-5.6 1.2-10.2 1.9-15.3z" fill="currentColor"/></svg>
+          </span>
+          <span>Kiln</span>
+        </a>
+        <span class="top-sep" aria-hidden="true"></span>
+        <button class="model-chip" id="model-chip" type="button" aria-haspopup="dialog" title="Choose a model">
+          <span class="chip-dot" id="chip-dot" aria-hidden="true"></span>
+          <span class="chip-text"><small>Model</small><strong id="chip-name">Choose a model</strong></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <span class="net-pill" id="net-pill" hidden></span>
+      </header>
+
+      <section class="stage" id="stage">
+        <div class="empty" id="empty">
+          <div class="orb" aria-hidden="true">
+            <span class="orb-halo"></span>
+            <span class="orb-arc orb-arc-a"></span>
+            <span class="orb-arc orb-arc-b"></span>
+            <span class="orb-core"></span>
+            <span class="orb-flame">
+              <svg viewBox="0 0 28 32"><path d="M14 1.5c1.2 6.4 8.8 9.6 8.8 18.2A8.8 8.8 0 0 1 14 28.5a8.8 8.8 0 0 1-8.8-8.8c0-3.7 1.9-6.4 4.2-8.7.2 3 1.3 4.8 2.7 5.8-.5-5.6 1.2-10.2 1.9-15.3z" fill="currentColor"/><path d="M14 24.5a3.6 3.6 0 0 0 3.6-3.6c0-2.2-1.7-3.7-2.8-5.4-.8 1.5-4.4 3-4.4 5.6a3.6 3.6 0 0 0 3.6 3.4z" fill="#fff"/></svg>
+            </span>
+          </div>
+          <h1>How can I help?</h1>
+          <p id="empty-sub">Pick a small model first, or open a GGUF file you already have. Everything runs inside this tab &mdash; nothing is sent to a server.</p>
+          <button class="btn btn-ember" id="empty-cta" type="button">Choose a model</button>
+          <div class="prompts" id="prompts"></div>
+        </div>
+
+        <div class="thread" id="thread" hidden></div>
+
+        <div class="loader" id="loader" hidden>
+          <div class="loader-mark" aria-hidden="true">
+            <svg viewBox="0 0 28 32"><path d="M14 1.5c1.2 6.4 8.8 9.6 8.8 18.2A8.8 8.8 0 0 1 14 28.5a8.8 8.8 0 0 1-8.8-8.8c0-3.7 1.9-6.4 4.2-8.7.2 3 1.3 4.8 2.7 5.8-.5-5.6 1.2-10.2 1.9-15.3z" fill="currentColor"/></svg>
+          </div>
+          <strong id="loader-title">Getting things ready</strong>
+          <p id="loader-text">One moment&hellip;</p>
+          <div class="bar" id="loader-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="loader-fill"></i></div>
+          <small id="loader-detail"></small>
+          <button class="btn btn-quiet" id="loader-cancel" type="button">Cancel</button>
+        </div>
+      </section>
+
+      <footer class="dock">
+        <div class="dock-panel">
+          <div class="dock-bar">
+            <span class="dock-lede"><i aria-hidden="true"></i> Private by design</span>
+            <span class="dock-meta" id="dock-meta">No model loaded</span>
+            <button class="dock-pill" id="dock-file" type="button" title="Open a GGUF model file from this device">GGUF file</button>
+          </div>
+          <div class="notice" id="notice" hidden role="status">
+            <span id="notice-text"></span>
+            <button id="notice-close" type="button" aria-label="Dismiss message">&times;</button>
+          </div>
+          <form class="composer" id="composer" autocomplete="off">
+            <button class="plus" id="composer-file" type="button" aria-label="Open a GGUF file from this device" title="Open a GGUF file from this device">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <textarea id="input" rows="1" placeholder="Choose a model to start chatting" aria-label="Message" enterkeyhint="send"></textarea>
+            <button class="send" id="send" type="submit" aria-label="Send message">
+              <svg class="send-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+              <svg class="stop-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+            </button>
+          </form>
+          <p class="composer-hint" id="hint">Enter to send &middot; Shift + Enter for a new line</p>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <div class="sheet-scrim" id="sheet-scrim" hidden></div>
+  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <header class="sheet-head">
+      <div>
+        <h2 id="sheet-title">Choose a model</h2>
+        <p id="sheet-lede">A chat model downloads once and is kept by your browser. After that, chat works offline.</p>
+      </div>
+      <button class="icon-btn" id="sheet-close" type="button" aria-label="Close model list">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="sheet-tabs" role="tablist" aria-label="Model type">
+      <button class="sheet-tab" id="tab-chat" type="button" role="tab" aria-selected="true" aria-controls="panel-chat">Chat <em id="tab-chat-count">8</em></button>
+      <button class="sheet-tab" id="tab-image" type="button" role="tab" aria-selected="false" aria-controls="panel-image">Image <em id="tab-image-count">4</em></button>
+    </div>
+    <div class="sheet-body">
+      <div class="sheet-panel" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat">
+        <div id="model-groups"></div>
+        <div class="sheet-alt">
+          <button class="local-file" id="local-file-btn" type="button">
+            <span class="local-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+            </span>
+            <span><strong>Open a GGUF file from this device</strong><small>Already have a model file? It stays in this tab and is forgotten when you close it.</small></span>
+          </button>
+          <input type="file" id="local-file" accept=".gguf" hidden>
+        </div>
+        <p class="sheet-note" id="sheet-note"></p>
+      </div>
+      <div class="sheet-panel" id="panel-image" role="tabpanel" aria-labelledby="tab-image" hidden>
+        <div class="img-note">
+          <strong>Listed for reference, not run here yet.</strong>
+          <p>Text-to-image models that work offline do exist, but they are 10&ndash;100&times; heavier than the chat models above: the smallest is still about 2.4 GB and needs WebGPU with a capable graphics card. Kiln does not bundle an image engine yet, so these cards show what each model is and what it would take. <a href="docs.html#image">Read more</a></p>
+        </div>
+        <ul class="model-list image-list" id="image-list"></ul>
+      </div>
+    </div>
+    <footer class="sheet-foot" id="sheet-foot">
+      <span id="storage-info">Nothing stored yet</span>
+      <button id="remove-all" type="button" hidden>Remove downloaded models</button>
+    </footer>
+  </section>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script type="module" src="kiln-chat.js?v=20261227g"></script>
+</body>
+</html>

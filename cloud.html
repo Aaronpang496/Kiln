@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#070b18">
+  <meta name="description" content="Fine-tune a small open chat model on a free Colab or Kaggle GPU with Kiln's notebook, then replay your real training run in the Fine-tuning Studio dashboard.">
+  <title>Train a model — Kiln</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236a5cff'/%3E%3Cstop offset='1' stop-color='%23b06bff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M16 5.5c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 1.6-5 3.2-6.6.2 2 1 3.2 2 4-.4-4 .5-7.2.8-10.4z' fill='%23fff'/%3E%3C/svg%3E">
+  <script>
+// Daily backdrop tint. The ambient colour of every Kiln page is derived from
+// today's date, so the site looks a little different each day and the same for
+// everyone on that day. Loaded as a tiny classic script so the colour is set
+// before the first paint (no flash of the wrong tint).
+(function () {
+  var now = new Date();
+  var start = new Date(now.getFullYear(), 0, 1);
+  var day = Math.floor((now - start) / 86400000); // 0-based day of the year
+  // Golden-angle steps spread hues evenly; +206 starts in the cool blue range
+  // the layout was designed around, then drifts through the whole wheel.
+  var hue = Math.round((206 + day * 137.508) % 360);
+  var root = document.documentElement;
+  root.style.setProperty("--day-hue", String(hue));
+  root.style.setProperty("--day-hue-2", String((hue + 46) % 360));
+  root.style.setProperty("--day-hue-3", String((hue + 312) % 360));
+  root.dataset.dayHue = String(hue);
+})();
+  </script>
+  <link rel="stylesheet" href="pages.css?v=20261227g">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="header" id="header">
+    <div class="wrap bar">
+      <a class="brand" href="index.html" aria-label="Kiln home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 28 32"><path d="M14 1.5c1.2 6.4 8.8 9.6 8.8 18.2A8.8 8.8 0 0 1 14 28.5a8.8 8.8 0 0 1-8.8-8.8c0-3.7 1.9-6.4 4.2-8.7.2 3 1.3 4.8 2.7 5.8-.5-5.6 1.2-10.2 1.9-15.3z" fill="currentColor"/></svg></span>
+        <span>Kiln</span>
+      </a>
+      <button class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav"><i></i><i></i></button>
+      <nav class="nav" id="nav" aria-label="Main">
+        <div class="nav-links">
+          <a href="index.html">Chat</a>
+          <a href="cloud.html" aria-current="page">Train a model</a>
+          <a href="docs.html">Help &amp; docs</a>
+        </div>
+        <a class="btn btn-small btn-ember" href="index.html">Open chat</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="wrap">
+        <p class="crumb"><a href="index.html">Kiln</a><i>/</i><span>Train a model</span></p>
+        <h1>Fine-tune your own model,<br>on a free cloud GPU.</h1>
+        <p class="lede">Kiln's notebook takes your own questions and answers and teaches them to a small open chat model with LoRA. It runs on the free GPU in Google Colab or Kaggle, takes about ten minutes for a first run, and hands back a ready-to-chat <code>kiln_model.gguf</code> of your tuned model, an adapter, and a training log you can replay in the studio below.</p>
+        <div class="hero-actions">
+          <a class="btn btn-ember" href="kiln_finetune.ipynb" download>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>
+            Download notebook
+          </a>
+          <a class="btn" data-cloud-link="colab" href="https://colab.research.google.com/" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            Open in Colab
+          </a>
+          <a class="btn btn-quiet" href="#studio">See the studio</a>
+        </div>
+        <p class="hero-note" data-cloud-note>The one-click Colab button switches on once this site is on GitHub Pages with a public repository. Until then: press Download notebook, open colab.research.google.com, choose File &rarr; Upload notebook and pick the file you just downloaded. On Kaggle, import it at kaggle.com/code/new.</p>
+        <div class="hero-meta">
+          <span class="pill" data-tone="ok"><i></i>Free T4 GPU</span>
+          <span class="pill"><i></i>LoRA fine-tuning</span>
+          <span class="pill"><i></i>Qwen2.5 0.5B / 1.5B or SmolLM2</span>
+          <span class="pill"><i></i>Tuned GGUF, adapter and log stay yours</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Fine-tuning Studio ================= -->
+    <section class="section studio-section" id="studio" aria-labelledby="studio-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="section-kicker">Fine-tuning Studio</p>
+          <h2 id="studio-title">Watch a run, step by step.</h2>
+          <p>The studio is a playback dashboard. Press play to watch a <strong>simulated sample run</strong> so you can see how a healthy run behaves &mdash; loss falling, learning rate warming up and decaying, gradients settling under the clip. When your own notebook finishes, load its <code>kiln_training_log.json</code> and the same charts replay your real numbers, all inside this page.</p>
+        </div>
+
+        <div class="studio" id="st-app">
+          <div class="st-bar">
+            <div class="st-modes">
+              <button class="btn btn-small btn-ember" id="st-run" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>
+                <span id="st-run-label">Play sample run</span>
+              </button>
+              <button class="btn btn-small" id="st-restart" type="button" hidden>Restart</button>
+              <button class="btn btn-small btn-quiet" id="st-load" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+                Load my run (.json)
+              </button>
+              <input type="file" id="st-file" accept=".json,application/json" hidden>
+              <button class="btn btn-small btn-quiet" id="st-speed" type="button" aria-label="Playback speed" title="Playback speed">1&times;</button>
+            </div>
+            <span class="pill" id="st-status" data-tone="warn"><i></i>Sample data &middot; simulated</span>
+          </div>
+          <p class="st-msg" id="st-msg" role="status" hidden></p>
+          <div class="st-chat-cta" id="st-chat-cta" hidden>
+            <div>
+              <strong>Now chat with your tuned model</strong>
+              <span>The notebook also exports <code>kiln_model.gguf</code>, your fine-tune merged and quantised for the browser. Open it in Chat with the <strong>GGUF file</strong> button &mdash; it runs in your tab and nothing is uploaded.</span>
+            </div>
+            <a class="btn btn-small btn-ember" href="index.html?open=gguf">Open my model in Chat</a>
+          </div>
+
+          <div class="st-grid">
+            <div class="st-main">
+              <article class="st-card st-progress">
+                <header class="st-progress-head">
+                  <div>
+                    <h3 id="st-runname">Sample run (simulated)</h3>
+                    <p class="mono" id="st-runmeta">Qwen2.5 0.5B &middot; loading&hellip;</p>
+                  </div>
+                  <span class="pill" id="st-epoch"><i></i>Epoch 0 / 0</span>
+                </header>
+                <div class="st-track" id="st-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Training progress"><i id="st-progress-fill"></i></div>
+                <div class="st-progress-foot">
+                  <span id="st-steptext">Step 0 / 0</span>
+                  <span class="mono" id="st-elapsed">00:00 elapsed</span>
+                  <span class="mono" id="st-eta">&ndash; ETA</span>
+                  <span class="mono" id="st-tps">&ndash; tok/s</span>
+                </div>
+              </article>
+
+              <div class="st-metrics" aria-label="Live metrics">
+                <article class="st-metric">
+                  <span class="st-label">Training loss</span>
+                  <strong id="st-loss">&ndash;</strong>
+                  <small id="st-loss-sub">cross-entropy, lower is better</small>
+                </article>
+                <article class="st-metric">
+                  <span class="st-label">Learning rate</span>
+                  <strong id="st-lr">&ndash;</strong>
+                  <small id="st-lr-sub">warmup, then decay</small>
+                </article>
+                <article class="st-metric">
+                  <span class="st-label">Grad norm</span>
+                  <strong id="st-gnorm">&ndash;</strong>
+                  <small id="st-gnorm-sub">clipped at the limit</small>
+                </article>
+                <article class="st-metric">
+                  <span class="st-label">Eval loss</span>
+                  <strong id="st-evalloss">&ndash;</strong>
+                  <small id="st-evalloss-sub">measured each epoch</small>
+                </article>
+              </div>
+
+              <div class="st-charts">
+                <article class="st-card st-chart">
+                  <header>
+                    <h3>Training Loss</h3>
+                    <span class="st-legend"><i class="lg-violet"></i>step loss <i class="lg-bright"></i>smoothed</span>
+                  </header>
+                  <canvas id="chart-loss" role="img" aria-label="Training loss per step, with a smoothed line"></canvas>
+                </article>
+                <article class="st-card st-chart">
+                  <header>
+                    <h3>Gradient Norm</h3>
+                    <span class="st-legend"><i class="lg-mint"></i>grad norm <i class="lg-dash"></i>clip limit</span>
+                  </header>
+                  <canvas id="chart-grad" role="img" aria-label="Gradient norm per step"></canvas>
+                </article>
+                <article class="st-card st-chart">
+                  <header>
+                    <h3>Learning Rate</h3>
+                    <span class="st-legend"><i class="lg-amber"></i>learning rate</span>
+                  </header>
+                  <canvas id="chart-lr" role="img" aria-label="Learning rate per step"></canvas>
+                </article>
+                <article class="st-card st-chart">
+                  <header>
+                    <h3>Eval Loss</h3>
+                    <span class="st-legend"><i class="lg-rose"></i>held-out examples</span>
+                  </header>
+                  <canvas id="chart-eval" role="img" aria-label="Evaluation loss at the end of each epoch"></canvas>
+                </article>
+              </div>
+
+              <div class="st-bottom">
+                <article class="st-card st-table-card">
+                  <header><h3>Recent steps</h3><span class="st-legend">last six</span></header>
+                  <div class="table-wrap st-table-wrap">
+                    <table class="data st-table">
+                      <thead>
+                        <tr><th>Step</th><th>Epoch</th><th>Loss</th><th>LR</th><th>Grad norm</th><th>tok/s</th><th>Elapsed</th></tr>
+                      </thead>
+                      <tbody id="st-table">
+                        <tr><td colspan="7" class="st-empty">No steps yet. Press play to start the sample run.</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </article>
+                <article class="st-card st-log-card">
+                  <header><h3>Console</h3><span class="pill" id="st-logpill" data-tone="ok"><i></i>ready</span></header>
+                  <pre class="st-log" id="st-log" tabindex="0" aria-label="Training console output"></pre>
+                </article>
+              </div>
+            </div>
+
+            <aside class="st-side" aria-label="Run details">
+              <article class="st-card st-gpu">
+                <header>
+                  <h3>GPU monitor</h3>
+                  <span class="pill" id="st-gpu-name"><i></i>Tesla T4 &middot; 15 GB</span>
+                </header>
+                <div class="gpu-meters">
+                  <div class="gpu-meter">
+                    <span>Utilisation</span><b id="st-gpu-util">&ndash;</b>
+                    <div class="gpu-track"><i id="st-gpu-util-fill"></i></div>
+                  </div>
+                  <div class="gpu-meter">
+                    <span>VRAM</span><b id="st-gpu-mem">&ndash;</b>
+                    <div class="gpu-track"><i id="st-gpu-mem-fill"></i></div>
+                  </div>
+                  <div class="gpu-meter">
+                    <span>Temperature</span><b id="st-gpu-temp">&ndash;</b>
+                    <div class="gpu-track"><i id="st-gpu-temp-fill"></i></div>
+                  </div>
+                  <div class="gpu-meter">
+                    <span>Power draw</span><b id="st-gpu-power">&ndash;</b>
+                    <div class="gpu-track"><i id="st-gpu-power-fill"></i></div>
+                  </div>
+                </div>
+                <p class="st-gpu-note" id="st-gpu-note">Filled for the simulated sample run. Your notebook log does not record GPU telemetry, so these meters stay empty for a real run.</p>
+              </article>
+
+              <article class="st-card">
+                <header><h3>Run config</h3></header>
+                <dl class="st-config" id="st-config"></dl>
+              </article>
+
+              <article class="st-card">
+                <header><h3>Data &amp; schedule</h3></header>
+                <dl class="st-config" id="st-data"></dl>
+              </article>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Guide ================= -->
+    <section class="section" aria-labelledby="process-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="section-kicker">The whole process</p>
+          <h2 id="process-title">Three steps, one free GPU.</h2>
+          <p>Nothing is installed on your computer. The notebook runs on Google's or Kaggle's machines; only the small result files come back to you.</p>
+        </div>
+        <div class="grid-3">
+          <article class="panel step-card">
+            <span class="step-num">01</span>
+            <h3>Open the notebook</h3>
+            <p>Press <strong>Open in Colab</strong> above. If that only lands on Colab's home page (the one-click link needs the site to be on GitHub Pages), press <strong>Download notebook</strong> first, then choose <em>File &rarr; Upload notebook</em> there. On Kaggle, import the downloaded notebook at kaggle.com/code/new. Then turn on the free GPU: <em>Runtime &rarr; Change runtime type &rarr; T4 GPU</em> in Colab, or <em>GPU + Internet</em> in Kaggle's settings.</p>
+            <span class="pill"><i></i>About a minute to set up</span>
+          </article>
+          <article class="panel step-card">
+            <span class="step-num">02</span>
+            <h3>Run all cells</h3>
+            <p>The third cell asks for your data: press Enter to use the bundled six-row sample for a first test, or upload a CSV or JSON file in one of the <a href="docs.html#datasets">accepted formats</a>. Cell 1 is where you can change the base model, epochs or LoRA rank.</p>
+            <span class="pill"><i></i>A few minutes&ndash;half an hour on a T4</span>
+          </article>
+          <article class="panel step-card">
+            <span class="step-num">03</span>
+            <h3>Bring the results home</h3>
+            <p>When it finishes, cell 7 saves <code>kiln_adapter.zip</code> (adapter, tokenizer and <code>kiln_training_log.json</code>) and cell 8 merges your adapter into the base model and exports <code>kiln_model.gguf</code> &mdash; a file the Kiln chat page can open and run, usually a few hundred megabytes for Qwen2.5 0.5B. Load the log into the studio above to replay the run.</p>
+            <span class="pill" data-tone="ok"><i></i>Adapter a few MB &middot; GGUF a few hundred MB</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="inside" aria-labelledby="inside-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="section-kicker">What happens inside</p>
+          <h2 id="inside-title">Eight cells, no hidden steps.</h2>
+          <p>The notebook is plain Python built on Hugging Face <code>transformers</code>, <code>peft</code> and <code>datasets</code>. You can read every line before running it.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead>
+              <tr><th>Cell</th><th>What it does</th><th>Worth knowing</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>1 &middot; Configuration</td>
+                <td>Sets the base model, epochs, LoRA rank, learning rate, max length and seed in one place, plus whether to export a GGUF and the quantisation type.</td>
+                <td class="num">Defaults: Qwen2.5 1.5B &middot; 2 epochs &middot; r=16 &middot; 2e-4 &middot; Q4_K_M</td>
+              </tr>
+              <tr>
+                <td>2 &middot; Install packages</td>
+                <td>Installs <code>transformers</code>, <code>peft</code>, <code>datasets</code> and <code>accelerate</code> into the cloud runtime.</td>
+                <td class="num">about 1 minute</td>
+              </tr>
+              <tr>
+                <td>3 &middot; Data</td>
+                <td>Loads and validates your CSV or JSON, or the bundled six-row sample, and turns rows into chat examples.</td>
+                <td class="num">15% held out for eval</td>
+              </tr>
+              <tr>
+                <td>4 &middot; Base model + LoRA</td>
+                <td>Loads the base model in bf16/fp16 and freezes it, attaching small trainable LoRA matrices to every linear layer (<code>r=16</code>, <code>alpha=32</code>).</td>
+                <td class="num">only ~1% of weights train</td>
+              </tr>
+              <tr>
+                <td>5 &middot; Tokenise</td>
+                <td>Applies the model's chat template and truncates each example to the max length.</td>
+                <td class="num">max_len 512</td>
+              </tr>
+              <tr>
+                <td>6 &middot; Train</td>
+                <td>A manual PyTorch loop with gradient accumulation (4 micro-batches per step), gradient clipping, warmup and decay. After every step it records loss, learning rate, gradient norm, tokens and elapsed time; after every epoch it records eval loss.</td>
+                <td class="num">written into HISTORY / EVALS</td>
+              </tr>
+              <tr>
+                <td>7 &middot; Save</td>
+                <td>Saves the adapter and tokenizer, writes <code>kiln_training_log.json</code>, runs a test prompt, and zips everything into <code>kiln_adapter.zip</code>.</td>
+                <td class="num"><code>kiln.training-log.v1</code></td>
+              </tr>
+              <tr>
+                <td>8 &middot; Export GGUF</td>
+                <td>Merges the LoRA adapter into the base weights, converts the merged model with llama.cpp's <code>convert_hf_to_gguf.py</code>, then quantises it with <code>llama-quantize</code> and downloads <code>kiln_model.gguf</code>. If the quantiser can't be fetched it keeps the larger f16 file, which Kiln can still open.</td>
+                <td class="num">a few extra minutes on CPU</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout" style="margin-top:16px">
+          <p><strong>The training log.</strong> <code>kiln_training_log.json</code> is a small JSON file: the run config, <code>total_steps</code>, <code>train_examples</code>, <code>eval_examples</code>, <code>duration_seconds</code>, and two lists &mdash; <code>steps</code> (each with <code>step, epoch, loss, lr, grad_norm, tokens, tokens_per_step, elapsed</code>) and <code>evals</code> (with <code>step, epoch, loss</code>). The studio only accepts files with <code>"format": "kiln.training-log.v1"</code>. Nothing is uploaded; the page reads the file in your browser.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="models" aria-labelledby="models-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="section-kicker">Choosing a base model</p>
+          <h2 id="models-title">Small enough for a free T4.</h2>
+          <p>A 16 GB T4 happily fine-tunes any of these with LoRA. Smaller models train faster and overfit more easily on a tiny dataset &mdash; two or three epochs is plenty for a few dozen examples.</p>
+        </div>
+        <div class="grid-2">
+          <div class="panel">
+            <ul class="pick-list">
+              <li class="pick"><code>Qwen/Qwen2.5-0.5B-Instruct</code> <b>Fastest</b> <span class="pill" data-tone="ok"><i></i>Good first run</span></li>
+              <li class="pick"><code>HuggingFaceTB/SmolLM2-360M-Instruct</code> <b>Tiny</b> <span class="pill"><i></i>Runs even on CPU</span></li>
+              <li class="pick"><code>Qwen/Qwen2.5-1.5B-Instruct</code> <b>Notebook default</b> <span class="pill"><i></i>Best answers</span></li>
+              <li class="pick"><code>meta-llama/Llama-3.2-1B-Instruct</code> <b>Gated</b> <span class="pill" data-tone="warn"><i></i>Accept licence first</span></li>
+            </ul>
+            <p style="margin-top:14px" class="doc-small">Gated models need you to accept their licence on Hugging Face and sign in to Hugging Face from the notebook before cell 4 will load them. If in doubt, start with Qwen2.5 0.5B and the bundled sample data.</p>
+          </div>
+          <div class="panel">
+            <h3>What the adapter is &mdash; and isn't</h3>
+            <p>LoRA keeps the base model frozen and learns a small set of extra weights. The result is an <em>adapter</em> that is loaded on top of the original model with PEFT:</p>
+            <pre class="code"><code>from transformers import AutoModelForCausalLM
+from peft import PeftModel
+
+base = "Qwen/Qwen2.5-1.5B-Instruct"
+model = PeftModel.from_pretrained(
+    AutoModelForCausalLM.from_pretrained(base),
+    "path/to/kiln_adapter",
+)</code></pre>
+            <p style="margin-top:12px">The chat page can't load a LoRA adapter directly. That is why cell 8 merges the adapter into the base weights and exports <code>kiln_model.gguf</code>: a single self-contained file Kiln can open with the <strong>GGUF file</strong> button and run in your browser tab. Keep the adapter too if you want to load the LoRA weights on top of the original base model in Python.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="kaggle" aria-labelledby="kaggle-title">
+      <div class="wrap">
+        <div class="grid-2">
+          <div>
+            <div class="section-head">
+              <p class="section-kicker">Using Kaggle instead</p>
+              <h2 id="kaggle-title">Same notebook, 30 free GPU hours a week.</h2>
+              <p>Kaggle gives every account a weekly GPU quota and keeps your datasets and notebooks together. The notebook detects Kaggle's working folder by itself.</p>
+            </div>
+            <a class="btn" href="https://www.kaggle.com/code/new" target="_blank" rel="noopener">Open Kaggle notebooks</a>
+          </div>
+          <div class="panel">
+            <ol class="kaggle-list">
+              <li>Download <a href="kiln_finetune.ipynb" download>kiln_finetune.ipynb</a> from this page.</li>
+              <li>Go to <a href="https://www.kaggle.com/code/new" target="_blank" rel="noopener">kaggle.com/code/new</a> and choose <em>File &rarr; Import notebook</em>.</li>
+              <li>In the right-hand settings panel, set <strong>Accelerator</strong> to <em>GPU T4 x2</em> (or <em>GPU P100</em>) and switch <strong>Internet</strong> on.</li>
+              <li>Choose <em>Run all</em>. When asked, upload a CSV or JSON file or press Enter for the bundled sample.</li>
+              <li>Download <code>kiln_adapter.zip</code> and <code>kiln_model.gguf</code> from the <em>Output</em> panel, unzip the zip, and load <code>kiln_training_log.json</code> into the studio above.</li>
+              <li>Open <code>kiln_model.gguf</code> in <a href="index.html?open=gguf">Chat</a> with the <strong>GGUF file</strong> button to talk to your tuned model.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="home-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="section-kicker">Bring it home</p>
+          <h2 id="home-title">Replay the run, chat with your model.</h2>
+        </div>
+        <div class="bring-home">
+          <div class="panel">
+            <h3>Replay your run</h3>
+            <p>Unzip <code>kiln_adapter.zip</code> and find <code>kiln_training_log.json</code>. Load it into the studio to see your real loss, learning rate, gradient norm and eval loss, step by step, with the same charts.</p>
+            <p>The file holds numbers only &mdash; no prompts, answers or model weights &mdash; so it is safe to keep beside your notes or share for help.</p>
+            <a class="btn btn-small" href="#studio">Back to the studio</a>
+          </div>
+          <div class="panel">
+            <h3>Chat with your tuned model</h3>
+            <p>Cell 8 saves <code>kiln_model.gguf</code>: your LoRA merged into the base model, converted and quantised for the browser. On the Chat page press <strong>GGUF file</strong> and choose it &mdash; the model then answers in your tab as your fine-tune, with no upload and no internet needed.</p>
+            <p>A file opened this way lasts for that tab only: it stays in your Downloads folder, and you pick it again next time. The <code>kiln_adapter</code> folder inside the zip is still there for use with PEFT in Python.</p>
+            <a class="btn btn-small btn-ember" href="index.html?open=gguf">Open my model in Chat</a>
+          </div>
+        </div>
+        <div class="callout callout-warn" style="margin-top:16px">
+          <p><strong>Be honest about what a small fine-tune can do.</strong> A few dozen or hundred examples teach a small model a tone, a format or a handful of facts. It will not turn a 0.5B model into a general expert, and it can repeat things from your data word for word &mdash; don't train on secrets you wouldn't want echoed back.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="foot-base">
+        <p>&copy; <span data-year>2026</span> Kiln. Open source. Local by design.</p>
+        <p><a href="index.html">Chat</a> &middot; <a href="docs.html">Help &amp; docs</a> &middot; <a href="cloud.html">Train a model</a></p>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="kiln-pages.js?v=20261227g"></script>
+</body>
+</html>

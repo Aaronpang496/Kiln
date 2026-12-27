@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#070b18">
+  <meta name="description" content="Kiln help and docs: how in-browser chat works, which model to download, offline use and storage, image models, troubleshooting, and how to train your own model in Colab or Kaggle.">
+  <title>Help &amp; docs — Kiln</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236a5cff'/%3E%3Cstop offset='1' stop-color='%23b06bff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M16 5.5c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 1.6-5 3.2-6.6.2 2 1 3.2 2 4-.4-4 .5-7.2.8-10.4z' fill='%23fff'/%3E%3C/svg%3E">
+  <script>
+// Daily backdrop tint. The ambient colour of every Kiln page is derived from
+// today's date, so the site looks a little different each day and the same for
+// everyone on that day. Loaded as a tiny classic script so the colour is set
+// before the first paint (no flash of the wrong tint).
+(function () {
+  var now = new Date();
+  var start = new Date(now.getFullYear(), 0, 1);
+  var day = Math.floor((now - start) / 86400000); // 0-based day of the year
+  // Golden-angle steps spread hues evenly; +206 starts in the cool blue range
+  // the layout was designed around, then drifts through the whole wheel.
+  var hue = Math.round((206 + day * 137.508) % 360);
+  var root = document.documentElement;
+  root.style.setProperty("--day-hue", String(hue));
+  root.style.setProperty("--day-hue-2", String((hue + 46) % 360));
+  root.style.setProperty("--day-hue-3", String((hue + 312) % 360));
+  root.dataset.dayHue = String(hue);
+})();
+  </script>
+  <link rel="stylesheet" href="pages.css?v=20261227g">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="header" id="header">
+    <div class="wrap bar">
+      <a class="brand" href="index.html" aria-label="Kiln home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 28 32"><path d="M14 1.5c1.2 6.4 8.8 9.6 8.8 18.2A8.8 8.8 0 0 1 14 28.5a8.8 8.8 0 0 1-8.8-8.8c0-3.7 1.9-6.4 4.2-8.7.2 3 1.3 4.8 2.7 5.8-.5-5.6 1.2-10.2 1.9-15.3z" fill="currentColor"/></svg></span>
+        <span>Kiln</span>
+      </a>
+      <button class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav"><i></i><i></i></button>
+      <nav class="nav" id="nav" aria-label="Main">
+        <div class="nav-links">
+          <a href="index.html">Chat</a>
+          <a href="cloud.html">Train a model</a>
+          <a href="docs.html" aria-current="page">Help &amp; docs</a>
+        </div>
+        <a class="btn btn-small btn-ember" href="index.html">Open chat</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="wrap">
+        <p class="crumb"><a href="index.html">Kiln</a><i>/</i><span>Help &amp; docs</span></p>
+        <h1>Simple answers,<br>close at hand.</h1>
+        <p class="lede">How browser chat works, which model to download, what happens when you go offline, how to fix a stuck download or reply, and how to train your own model on a free cloud GPU.</p>
+        <div class="hero-actions">
+          <a class="btn btn-ember" href="index.html">Open chat</a>
+          <a class="btn" href="cloud.html#studio">Training studio</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap doc-layout">
+      <nav class="doc-toc" aria-label="On this page">
+        <span class="doc-toc-title">On this page</span>
+        <a href="#how">How Kiln works</a>
+        <a href="#models">Choosing a model</a>
+        <a href="#image">Image models</a>
+        <a href="#offline">Offline &amp; storage</a>
+        <a href="#troubleshooting">Troubleshooting</a>
+        <a href="#training">Train your own</a>
+        <a href="#datasets">Data formats</a>
+        <a href="#privacy">Privacy &amp; licences</a>
+      </nav>
+
+      <article class="doc-article">
+        <!-- ============ How ============ -->
+        <section class="doc-block" id="how">
+          <h2>How Kiln works</h2>
+          <p>Kiln is a set of static web pages with no server behind them. The chat runs a small AI model <strong>inside your browser tab</strong> using <a href="https://github.com/ngxson/wllama" target="_blank" rel="noopener">wllama</a>, which is llama.cpp compiled to WebAssembly. It always uses the CPU backend (WebAssembly), never WebGPU, because asking for the GPU is what used to close tabs right after a download finished.</p>
+          <ol class="steps-list">
+            <li><strong>Pick a model.</strong> Open <em>Models</em> in the sidebar (or press <em>Choose a model</em>). Each card shows the download size and the free memory it needs. Not sure? Start with <strong>Qwen2.5 0.5B</strong> (491 MB) or <strong>SmolLM2 360M</strong> (271 MB).</li>
+            <li><strong>Download it once.</strong> The file comes straight from Hugging Face into your browser's own storage. A progress bar shows the size and percentage. Next time it opens from storage with no download.</li>
+            <li><strong>Open it when you want to chat.</strong> Saved models are listed as <em>Open</em>. Kiln never opens a model by itself at startup — not on the preview, not on your deployed site — so a heavy model can't crash the tab on every visit.</li>
+            <li><strong>Chat.</strong> Press Enter to send. The reply starts with “Thinking” and then streams in as the model writes. Everything stays in this browser.</li>
+          </ol>
+          <div class="callout">
+            <p><strong>What to expect from a small model.</strong> Models of 0.1–3 billion parameters that fit in a browser tab are good at short drafts, summaries, simple explanations and casual conversation. They are not as knowledgeable as large cloud assistants, and they can be confidently wrong. On a CPU, replies on the bigger models can take a while to start — keep the tab open while it thinks.</p>
+          </div>
+          <p class="doc-small">About the look: the dark background tint is derived from today's date on your device (a different hue each day). Nothing about it is stored or sent anywhere.</p>
+        </section>
+
+        <!-- ============ Models ============ -->
+        <section class="doc-block" id="models">
+          <h2>Choosing a model</h2>
+          <p>All eight chat models are quantised GGUF files (Q4_K_M) that run on the CPU. File sizes below are the real download sizes. “Memory needed” is a rough guide for free RAM; if your device has less, pick a smaller model. Very small devices are asked for confirmation before a heavy download.</p>
+          <div class="table-wrap">
+            <table class="data">
+              <thead>
+                <tr><th>Model</th><th>Download</th><th>Memory needed</th><th>Best for</th><th>Licence</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>SmolLM2 135M</td><td class="num">105 MB</td><td class="num">~0.5 GB</td><td>Quick test that chat works only &mdash; too small for real chats and often drifts off-topic</td><td>Apache-2.0</td></tr>
+                <tr><td>SmolLM2 360M</td><td class="num">271 MB</td><td class="num">~1 GB</td><td>Older laptops; a light, sensible default</td><td>Apache-2.0</td></tr>
+                <tr><td>Qwen2.5 0.5B</td><td class="num">491 MB</td><td class="num">~1.5 GB</td><td>Recommended first model: drafts, summaries, everyday questions</td><td>Apache-2.0</td></tr>
+                <tr><td>Gemma 3 1B</td><td class="num">806 MB</td><td class="num">~2 GB</td><td>Clear, friendly explanations</td><td>Gemma Terms of Use</td></tr>
+                <tr><td>Llama 3.2 1B</td><td class="num">808 MB</td><td class="num">~2 GB</td><td>Friendly tone, better everyday writing</td><td>Llama 3.2 Community License</td></tr>
+                <tr><td>Qwen2.5 1.5B</td><td class="num">1.12 GB</td><td class="num">~3 GB</td><td class="best">Best value if you have room to spare</td><td>Apache-2.0</td></tr>
+                <tr><td>Llama 3.2 3B</td><td class="num">2.02 GB</td><td class="num">~4.5 GB</td><td>More nuance in writing and reasoning; slower</td><td>Llama 3.2 Community License</td></tr>
+                <tr><td>Qwen2.5 3B</td><td class="num">1.93 GB</td><td class="num">~4 GB</td><td class="best">Strongest general answers; desktops only</td><td>Apache-2.0</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>Which one should I pick?</h3>
+          <ul class="prose-list">
+            <li><strong>First time, or a phone / 4 GB laptop:</strong> Qwen2.5 0.5B (recommended) or SmolLM2 360M. Skip SmolLM2 135M for real conversations &mdash; at 135 million parameters it is only a test that chat works, and it can answer a plain “hello” with something unrelated.</li>
+            <li><strong>An 8 GB laptop or desktop:</strong> Qwen2.5 1.5B or Llama 3.2 1B.</li>
+            <li><strong>16 GB desktop:</strong> Qwen2.5 3B or Llama 3.2 3B give the best answers, more slowly.</li>
+            <li><strong>Already have a GGUF file?</strong> Press <em>GGUF file</em> in the chat dock (or the upload card in the model sheet) to open it straight from this device. It is not kept after you close the tab.</li>
+          </ul>
+          <p>Kiln tunes its memory use to the file size: smaller batch sizes and a shorter reply limit for larger files, so there is more room left for the model to actually answer. The models are downloaded from their public Hugging Face repositories; the licences in the table apply to each model.</p>
+        </section>
+
+        <!-- ============ Image ============ -->
+        <section class="doc-block" id="image">
+          <h2>Image models</h2>
+          <p>The <em>Image</em> tab in the model sheet lists four text-to-image models — SD-Turbo, SDXL-Turbo, FLUX.1 schnell and Stable Diffusion 1.5 — so you can see what exists and what each would need. <strong>Kiln does not generate images yet</strong>, and every card there says “Not in this build”.</p>
+          <h3>Why not?</h3>
+          <ul class="prose-list">
+            <li><strong>Size.</strong> Offline-capable image models are 10–100× heavier than the chat models: the smallest is about 2–2.4 GB and the larger ones are 7–23 GB.</li>
+            <li><strong>The engine.</strong> The library behind Kiln's chat (Transformers.js) has no text-to-image pipeline, and most ready ONNX conversions are either gated or too large to fetch in a browser tab.</li>
+            <li><strong>The hardware.</strong> Realistic image generation needs WebGPU and a dedicated graphics card with plenty of VRAM — the opposite of Kiln's “runs on any CPU” design.</li>
+          </ul>
+          <p>Until that changes, the cards link to each model's page on Hugging Face so you can run them with a desktop tool made for it. If you want to be told when image generation arrives, there is nothing to sign up for — just check this tab again later.</p>
+        </section>
+
+        <!-- ============ Offline ============ -->
+        <section class="doc-block" id="offline">
+          <h2>Offline &amp; storage</h2>
+          <h3>Where do downloaded models go?</h3>
+          <p>Into your browser's storage for this site (the Origin Private File System, managed by wllama). They are not in your Downloads folder, and Kiln cannot see or touch files outside its own storage. The model sheet footer shows how much space the saved models use, and <a href="index.html">the chat page</a> lets you remove one model or all of them at any time.</p>
+          <h3>Does it work offline?</h3>
+          <p>Once a model is opened, the chat page itself keeps working with no connection — messages, replies and chat history stay in the tab. A fresh visit with no connection cannot load the page files themselves, because they come from the web host. The downloaded model never needs the network again.</p>
+          <h3>What happens when I close the tab or reload?</h3>
+          <ul class="prose-list">
+            <li>The model is <strong>closed</strong> — the next visit starts with no model loaded. Press <em>Open</em> on the saved model to load it again from storage (no download).</li>
+            <li>Chats are kept in this browser, and the chat you had open is reopened for you. You can delete single chats or clear them all in the sidebar.</li>
+            <li>If a download was interrupted, the saved parts are reused when you press Download again.</li>
+          </ul>
+          <h3>Clearing space</h3>
+          <p>Remove models from the model sheet, or clear this site's data in your browser settings. Clearing site data also removes your chats. Private/incognito windows keep models only until the window is closed.</p>
+        </section>
+
+        <!-- ============ Troubleshooting ============ -->
+        <section class="doc-block" id="troubleshooting">
+          <h2>Troubleshooting</h2>
+          <div class="faq-list">
+            <div class="faq-item">
+              <h3>I press Send and nothing happens</h3>
+              <p>First check the model chip at the top: if it says <em>Choose a model</em>, no model is open yet — pick one and press Open. If buttons do nothing at all, the browser may be running an old saved copy of the page: reload with <strong>Ctrl + Shift + R</strong> (or clear this site's data) and try again. Kiln shows a warning banner if the page hasn't finished starting after six seconds.</p>
+            </div>
+            <div class="faq-item">
+              <h3>I sent a message but get no reply</h3>
+              <p>A healthy reply shows “Thinking” with a blinking cursor straight away, and the bottom bar says “Writing a reply on this device”. Small models on a CPU can take several seconds before the first word appears, and longer messages take longer to read. If the first word takes more than 30 seconds, the bubble changes to “Still working…” so you know it hasn't frozen. If it really fails, you get a message in the bubble with a <strong>Try again</strong> button. A few things that help: keep the tab in the foreground while it writes, send shorter messages, and use a smaller model (SmolLM2 360M or Qwen2.5 0.5B).</p>
+              <p>If the reply bubble says “The tab closed before this reply finished”, the browser ran out of memory mid-reply — Kiln reopened that chat for you. Press <strong>Try again</strong>, or switch to a smaller model.</p>
+            </div>
+            <div class="faq-item">
+              <h3>The tab closed or reloaded itself during a download</h3>
+              <p>That is almost always the browser running out of memory, usually when a large model is being opened. Kiln now keeps the model on the CPU backend and scales context and batch size to the file, which prevents most of these. If it still happens: close other tabs, reload, and try a smaller model — Qwen2.5 0.5B (491 MB) and SmolLM2 360M (271 MB) are the safest. If the model finished downloading it is still saved; next visit shows a one-time note and lists it as saved so you can open or remove it.</p>
+            </div>
+            <div class="faq-item">
+              <h3>“Finished downloading but the browser ran out of memory opening it”</h3>
+              <p>The download is saved, but the tab didn't have enough free memory to load it. Close other tabs and apps, reload the page, and press <strong>Open</strong> on that model. If it happens again, remove it and choose a smaller one.</p>
+            </div>
+            <div class="faq-item">
+              <h3>The download stops or fails</h3>
+              <p>Downloads come directly from Hugging Face, so a network hiccup, a strict firewall or an offline connection will stop them. Reconnect and press Download again — finished parts are reused. The message above the composer tells you whether the browser was offline, out of storage, or was given an invalid file.</p>
+            </div>
+            <div class="faq-item">
+              <h3>The replies are slow or low quality</h3>
+              <p>Speed depends on the model size and your CPU: 360M–0.5B models answer in a couple of seconds per sentence; 3B models are several times slower. Very small models repeat themselves or lose track on long conversations. Start a new chat for a fresh topic, and keep the useful context in your latest message.</p>
+            </div>
+            <div class="faq-item">
+              <h3>Does it work on a phone?</h3>
+              <p>The pages are responsive and the chat works on phones and tablets, but mobile browsers give a tab much less memory. Use SmolLM2 360M or Qwen2.5 0.5B there, and expect the tab to be reloaded if you switch to heavy apps while a model is open.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ Training ============ -->
+        <section class="doc-block" id="training">
+          <h2>Train your own</h2>
+          <p>Fine-tuning does not happen in the browser — it needs a real GPU. Kiln gives you a notebook that runs on a free cloud GPU in <a href="cloud.html">Google Colab or Kaggle</a> and teaches a small open model your own examples with <strong>LoRA</strong>.</p>
+          <ol class="steps-list">
+            <li><strong>Open the notebook.</strong> On the <a href="cloud.html">Train a model</a> page, press <em>Open in Colab</em> &mdash; that one-click link works once the site is hosted on GitHub Pages with a public repository. Before then, or if it only opens Colab's home page, press <em>Download notebook</em>, open colab.research.google.com and choose <em>File &rarr; Upload notebook</em>. On Kaggle, import the downloaded <code>kiln_finetune.ipynb</code> at kaggle.com/code/new. Turn on the free GPU: <em>T4</em> in Colab, or <em>GPU + Internet</em> in Kaggle settings.</li>
+            <li><strong>Run all cells.</strong> When the data cell asks, press Enter for the bundled six-row sample, or upload your own CSV or JSON in one of the <a href="#datasets">formats below</a>. Cell 1 lets you change the base model, epochs, LoRA rank, learning rate and max length.</li>
+            <li><strong>Download the results.</strong> Cell 7 produces <code>kiln_adapter.zip</code> containing the adapter, the tokenizer and <code>kiln_training_log.json</code>, and prints a test answer from your tuned model.</li>
+            <li><strong>Chat with your model.</strong> Cell 8 merges the adapter into the base model and exports <code>kiln_model.gguf</code> — usually a few hundred MB for Qwen2.5 0.5B. Open <a href="index.html?open=gguf">Chat</a>, press <strong>GGUF file</strong> (in the message box or the model sheet) and choose that file. It runs in the tab as your tuned model, with nothing uploaded.</li>
+            <li><strong>Replay the run.</strong> Load <code>kiln_training_log.json</code> into the <a href="cloud.html#studio">Fine-tuning Studio</a> to see your real loss, learning rate, gradient norm and eval loss step by step. The sample run in the studio is simulated and labelled as such.</li>
+          </ol>
+          <h3>What the adapter is (and isn't)</h3>
+          <p>LoRA keeps the base model frozen and learns a small set of extra weights. The result is an adapter that is loaded on top of the original model with the PEFT library:</p>
+          <pre class="code"><code>from transformers import AutoModelForCausalLM
+from peft import PeftModel
+
+base = "Qwen/Qwen2.5-1.5B-Instruct"
+model = PeftModel.from_pretrained(
+    AutoModelForCausalLM.from_pretrained(base),
+    "path/to/kiln_adapter",
+)
+tokenizer = AutoTokenizer.from_pretrained("path/to/kiln_adapter")</code></pre>
+          <p>The chat page can't load a LoRA adapter directly. That is why the notebook's export cell merges the adapter into the base weights, converts the merged model to GGUF with llama.cpp, and quantises it (Q4_K_M by default) to <code>kiln_model.gguf</code>. That single file is what you open in Chat with <strong>GGUF file</strong>. A model opened from your device lasts for that tab only: the file stays in your Downloads folder, and the browser does not keep a copy after the tab closes. It also needs enough free memory — roughly 1 GB for a 0.5B model at Q4_K_M, about 2–3 GB for 1.5B.</p>
+          <p>A small fine-tune teaches tone, format or a handful of facts — it does not make a 0.5B model into a general expert. If the export cell can't download the quantiser it falls back to saving the full-precision f16 GGUF, which Kiln can also open but which is about three times larger.</p>
+          <h3>What the training log contains</h3>
+          <p><code>kiln_training_log.json</code> has <code>"format": "kiln.training-log.v1"</code>, the run config (base model, epochs, LoRA rank, learning rate, max length, seed, batch size, gradient accumulation), totals such as <code>total_steps</code>, <code>train_examples</code>, <code>eval_examples</code> and <code>duration_seconds</code>, a <code>steps</code> list (step, epoch, loss, lr, grad_norm, tokens, tokens_per_step, elapsed) and an <code>evals</code> list (step, epoch, loss). It holds no prompts, answers or weights.</p>
+        </section>
+
+        <!-- ============ Datasets ============ -->
+        <section class="doc-block" id="datasets">
+          <h2>Data formats</h2>
+          <p>The notebook accepts a CSV or JSON file in any of these shapes. 15% of the examples are held out for evaluation loss, so bring at least eight or so rows — 50 to 500 small, consistent examples is a good first fine-tune.</p>
+          <h3>CSV with two columns</h3>
+          <p>One of these column pairs: <code>question</code> / <code>answer</code>, <code>instruction</code> / <code>response</code>, or <code>prompt</code> / <code>completion</code>. Each row becomes a user message and an assistant reply.</p>
+          <pre class="code"><code>question,answer
+"What is Kiln?","Kiln is a private AI workspace that runs in your web browser."
+"Does Kiln send my prompts to the cloud?","No. Chats and models stay in your browser."</code></pre>
+          <h3>CSV or JSON with a single text column</h3>
+          <p>A <code>text</code> column (or a JSON array of <code>{"text": "..."}</code> objects) is used as-is. The model learns to continue text in that style.</p>
+          <h3>JSON chat examples</h3>
+          <p>An array of objects with a <code>messages</code> list of <code>{role, content}</code> entries — the same shape as most chat datasets:</p>
+          <pre class="code"><code>[
+  {"messages": [
+    {"role": "user", "content": "Which file format do the chat models use?"},
+    {"role": "assistant", "content": "GGUF. Small quantised models run inside the browser tab."}
+  ]}
+]</code></pre>
+          <p>JSON files can also use the CSV-style column pairs, an object wrapping an <code>examples</code> or <code>data</code> array, or a single object. Rows that can't be understood are skipped, and the notebook prints how many examples it kept. The six-row <code>kiln_faq.csv</code> sample is built into the notebook so you can test the whole pipeline without uploading anything.</p>
+          <div class="callout callout-warn">
+            <p><strong>Watch out for secrets.</strong> A fine-tuned model can repeat things from your data word for word. Don't train on passwords, private customer details or anything you wouldn't want echoed back.</p>
+          </div>
+        </section>
+
+        <!-- ============ Privacy ============ -->
+        <section class="doc-block" id="privacy">
+          <h2>Privacy &amp; licences</h2>
+          <ul class="prose-list">
+            <li><strong>No accounts, no analytics, no telemetry.</strong> Kiln is static pages. Nothing you type is sent to us — there is no “us” server to send it to.</li>
+            <li><strong>Your prompts and chats</strong> stay in this browser's local storage. They never leave the device unless you copy them out.</li>
+            <li><strong>Model downloads</strong> go directly from your browser to Hugging Face, whose privacy policy and servers handle that request. Once a model is saved, the network is not needed for it.</li>
+            <li><strong>The training studio</strong> reads your <code>kiln_training_log.json</code> inside the page; the file is not uploaded anywhere.</li>
+            <li><strong>Cloud training</strong> runs on Google Colab or Kaggle and is subject to their terms. Only the data you upload there leaves your computer.</li>
+            <li><strong>Last opened chat.</strong> Kiln remembers which model you last loaded and which chat was open, in this browser only — it uses that to list your saved model and reopen your chat; it never opens a model on its own.</li>
+            <li><strong>Fonts and libraries</strong> are served from this site; the only third parties your browser contacts are Hugging Face (model files), Colab/Kaggle and the model pages you click.</li>
+          </ul>
+          <h3>Model licences</h3>
+          <p>Each model keeps its own licence: Qwen2.5 and SmolLM2 are Apache-2.0, Llama 3.2 models use the Llama 3.2 Community License, and Gemma 3 uses Google's Gemma Terms of Use. Check the model card on Hugging Face before using outputs commercially. Kiln's own pages and notebook are open source.</p>
+        </section>
+
+        <div class="doc-next">
+          <div>
+            <strong>Ready to try it?</strong>
+            <span>Pick a small model and start chatting — or fine-tune your own on a free GPU.</span>
+          </div>
+          <div class="hero-actions" style="margin-top:0">
+            <a class="btn btn-ember" href="index.html">Open chat</a>
+            <a class="btn" href="cloud.html">Train a model</a>
+          </div>
+        </div>
+      </article>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="foot-base">
+        <p>&copy; <span data-year>2026</span> Kiln. Open source. Local by design.</p>
+        <p><a href="index.html">Chat</a> &middot; <a href="cloud.html">Train a model</a> &middot; <a href="docs.html">Help &amp; docs</a></p>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="kiln-pages.js?v=20261227g"></script>
+</body>
+</html>
