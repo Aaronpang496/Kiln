@@ -27,17 +27,44 @@
   root.dataset.dayHue = String(hue);
 })();
   </script>
-  <link rel="stylesheet" href="chat.css?v=20261229a">
+  <link rel="stylesheet" href="chat.css?v=20261229c">
 </head>
 <body class="chat-body">
   <a class="skip" href="#input">Skip to chat</a>
-  <div id="boot-warn" hidden role="alert" style="position:fixed;left:12px;right:12px;bottom:12px;z-index:300;padding:12px 16px;border-radius:14px;background:#2a1d0e;color:#ffe2b8;border:1px solid #b6792f;font:600 13px/1.45 system-ui,sans-serif">Kiln is taking longer than usual to start. If buttons do nothing, this browser may be running an older saved copy of the page &mdash; reload with Ctrl+Shift+R (or clear this site's data).</div>
+  <!-- Staged startup notice: nothing shows for the first 10 seconds (normal
+       start is well under a second). After 10 s a calm "still getting ready"
+       line appears; only after 25 s — a real stall — does it explain how to
+       reload. Kiln has no service worker; the ?v= tags on its files are what
+       make updates load cleanly. -->
+  <div id="boot-warn" hidden role="status" aria-live="polite">
+    <span id="boot-warn-text"></span>
+    <span id="boot-warn-tip" hidden>
+      <button id="boot-warn-reload" type="button">Reload page</button>
+      <small>On a computer you can also press Ctrl+Shift+R, or clear this site's data.</small>
+    </span>
+  </div>
   <script>
-    setTimeout(function () {
-      if (window.__kilnBooted) return;
-      var el = document.getElementById("boot-warn");
-      if (el) el.hidden = false;
-    }, 6000);
+    (function () {
+      function show(text, withTip) {
+        if (window.__kilnBooted) return;
+        var el = document.getElementById("boot-warn");
+        var label = document.getElementById("boot-warn-text");
+        var tip = document.getElementById("boot-warn-tip");
+        if (!el || !label || !tip) return;
+        label.textContent = text;
+        if (withTip) tip.hidden = false;
+        el.hidden = false;
+      }
+      setTimeout(function () {
+        show("Still getting things ready \u2014 this can take a few extra seconds on slower phones.", false);
+      }, 10000);
+      setTimeout(function () {
+        show("Kiln is taking longer than usual to start. If buttons do nothing, this browser may have an older saved copy of the page \u2014 press Reload page.", true);
+      }, 25000);
+      document.addEventListener("click", function (event) {
+        if (event.target && event.target.id === "boot-warn-reload") location.reload();
+      });
+    })();
   </script>
 
   <div class="app" id="app">
@@ -65,7 +92,7 @@
           </span>
           <span class="mod-text">
             <strong>Train a model</strong>
-            <small>Open Kiln Studio in Colab, train on a free GPU, download your model</small>
+            <small>Train on a free Colab GPU, then save the model here to chat without Colab</small>
           </span>
           <em class="mod-meta" id="colab-meta">Free GPU</em>
         </a>
@@ -128,7 +155,7 @@
             </span>
           </div>
           <h1>How can I help?</h1>
-          <p id="empty-sub">Pick a small model first, or open a GGUF file you already have. Everything runs inside this tab &mdash; nothing is sent to a server.</p>
+          <p id="empty-sub">Choose a small model to begin. It downloads once, then everything runs on this device &mdash; nothing is sent to a server.</p>
           <button class="btn btn-ember" id="empty-cta" type="button">Choose a model</button>
           <div class="prompts" id="prompts"></div>
         </div>
@@ -152,16 +179,12 @@
           <div class="dock-bar">
             <span class="dock-lede"><i aria-hidden="true"></i> Private by design</span>
             <span class="dock-meta" id="dock-meta">No model loaded</span>
-            <button class="dock-pill" id="dock-file" type="button" title="Open a GGUF model file from this device">GGUF file</button>
           </div>
           <div class="notice" id="notice" hidden role="status">
             <span id="notice-text"></span>
             <button id="notice-close" type="button" aria-label="Dismiss message">&times;</button>
           </div>
           <form class="composer" id="composer" autocomplete="off">
-            <button class="plus" id="composer-file" type="button" aria-label="Open a GGUF file from this device" title="Open a GGUF file from this device">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            </button>
             <textarea id="input" rows="1" placeholder="Choose a model to start chatting" aria-label="Message" enterkeyhint="send"></textarea>
             <button class="send" id="send" type="submit" aria-label="Send message">
               <svg class="send-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
@@ -179,7 +202,7 @@
     <header class="sheet-head">
       <div>
         <h2 id="sheet-title">Choose a model</h2>
-        <p id="sheet-lede">A chat model downloads once and is kept by your browser. After that, chat works offline.</p>
+        <p id="sheet-lede">Each model downloads once and is kept by your browser. After that, chat works offline. Not sure? Start with the one marked &ldquo;Best for this device&rdquo;.</p>
       </div>
       <button class="icon-btn" id="sheet-close" type="button" aria-label="Close model list">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
@@ -187,16 +210,20 @@
     </header>
     <div class="sheet-body">
       <div class="sheet-panel" id="panel-chat">
+        <div id="my-models" hidden></div>
         <div id="model-groups"></div>
-        <div class="sheet-alt">
-          <button class="local-file" id="local-file-btn" type="button">
-            <span class="local-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-            </span>
-            <span><strong>Open a GGUF file from this device</strong><small>Already have a model file? It stays in this tab and is forgotten when you close it.</small></span>
-          </button>
-          <input type="file" id="local-file" accept=".gguf" hidden>
-        </div>
+        <details class="sheet-adv" id="sheet-adv">
+          <summary>Advanced: open a model file from this device</summary>
+          <div class="sheet-alt">
+            <button class="local-file" id="local-file-btn" type="button">
+              <span class="local-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+              </span>
+              <span><strong>Open a GGUF file (.gguf)</strong><small>A model file someone shared, or one you downloaded. It opens in this tab and is forgotten when you close it. To keep a model you trained, press &ldquo;Save to Chat&rdquo; on the Train page instead.</small></span>
+            </button>
+            <input type="file" id="local-file" accept=".gguf" hidden>
+          </div>
+        </details>
         <p class="sheet-note" id="sheet-note"></p>
       </div>
     </div>
@@ -208,6 +235,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="kiln-chat.js?v=20261229a"></script>
+  <script type="module" src="kiln-chat.js?v=20261229c"></script>
 </body>
 </html>

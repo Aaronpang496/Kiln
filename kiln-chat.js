@@ -1,7 +1,7 @@
 /*! Kiln chat script - single-file bundle for index.html.
  *  Sections: site.config.js, models.js, chat.js.
  *  The wllama engine is the vendored pair index.js + wllama.wasm next to this file. */
-import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261229a";
+import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261229c";
 
 /* ============================================================
    site.config.js
@@ -86,18 +86,24 @@ const cloud = {
 
 // Only small, phone-safe models live here. Every file is under 500 MB and
 // opens comfortably on a phone or a 4 GB laptop, so a non-coder can pick any
-// of them without worrying about crashes. Bigger models (GGUF files) can still
-// be opened by hand with the GGUF file button, with a memory warning in docs.
+// of them without worrying about crashes. Bigger model files can still be
+// opened by hand from the "Advanced" toggle in the model sheet (with a memory
+// warning in docs), or saved into the app from the Train page.
+//
+// Each model is shown by a plain use-case label ("plain") and its file size
+// first; the real model name is kept as a small secondary line. `tag` is the
+// short badge next to the plain label.
 const MODELS = [
   {
     id: "qwen2.5-0.5b",
     name: "Qwen2.5 0.5B",
     family: "Qwen2.5-0.5B-Instruct",
     params: "0.5B",
+    plain: "Everyday chat",
     bytes: 491400032,
     repo: "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
     file: "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-    tag: "Recommended",
+    tag: "Best all-round",
     needs: "about 1.5 GB free memory",
     blurb: "Fast and capable for its size. The best first model for drafts, summaries and everyday questions.",
   },
@@ -106,6 +112,7 @@ const MODELS = [
     name: "Qwen3 0.6B",
     family: "Qwen3-0.6B",
     params: "0.6B",
+    plain: "Smartest answers",
     bytes: 396705472,
     repo: "unsloth/Qwen3-0.6B-GGUF",
     file: "Qwen3-0.6B-Q4_K_M.gguf",
@@ -122,10 +129,11 @@ const MODELS = [
     name: "SmolLM2 360M",
     family: "SmolLM2-360M-Instruct",
     params: "360M",
+    plain: "Fast & light",
     bytes: 270590880,
     repo: "bartowski/SmolLM2-360M-Instruct-GGUF",
     file: "SmolLM2-360M-Instruct-Q4_K_M.gguf",
-    tag: "Light",
+    tag: "Older devices",
     needs: "about 1 GB free memory",
     blurb: "A small download that writes mostly sensible sentences. A good pick for older laptops and phones.",
   },
@@ -134,6 +142,7 @@ const MODELS = [
     name: "Gemma 3 270M",
     family: "Gemma 3 270M Instruct (Google)",
     params: "270M",
+    plain: "Quick short replies",
     bytes: 253115168,
     repo: "bartowski/google_gemma-3-270m-it-GGUF",
     file: "google_gemma-3-270m-it-Q4_K_M.gguf",
@@ -146,18 +155,19 @@ const MODELS = [
     name: "SmolLM2 135M",
     family: "SmolLM2-135M-Instruct",
     params: "135M",
+    plain: "Just trying it out",
     bytes: 105454432,
     repo: "bartowski/SmolLM2-135M-Instruct-GGUF",
     file: "SmolLM2-135M-Instruct-Q4_K_M.gguf",
     tag: "Smallest",
     needs: "about 0.5 GB free memory",
-    blurb: "The tiniest download — fine for testing that chat works, but too small for real conversations: it often drifts off-topic. Pick Qwen2.5 0.5B or Qwen3 0.6B for everyday chats.",
+    blurb: "The tiniest download — fine for testing that chat works, but too small for real conversations: it often drifts off-topic. Pick Everyday chat or Smartest answers for real chats.",
   },
 ];
 
 // How the chat list is grouped in the model sheet (smallest first).
 const MODEL_GROUPS = [
-  { id: "picks", label: "Best picks", hint: "Under 500 MB — all safe on phones and 4 GB laptops", ids: ["qwen2.5-0.5b", "qwen3-0.6b", "smollm2-360m"] },
+  { id: "picks", label: "Best picks", hint: "Under 500 MB — safe on phones and older laptops", ids: ["qwen2.5-0.5b", "qwen3-0.6b", "smollm2-360m"] },
   { id: "tiny", label: "Tiny & fastest", hint: "Smallest downloads and lightest on memory", ids: ["gemma-3-270m", "smollm2-135m"] },
 ];
 
@@ -174,6 +184,7 @@ function formatSize(bytes) {
   // Decimal units, matching the sizes on Hugging Face and in the docs table
   // (491 MB, not 469 MiB, for the 491,400,032-byte Qwen2.5 0.5B file).
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
+  if (bytes < 1e6) return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
   return `${Math.round(bytes / 1e6)} MB`;
 }
 
@@ -201,6 +212,8 @@ const make = (tag, cls) => {
 };
 
 const LS_CHATS = "kiln.chats.v1";
+const LS_MYMODELS = "kiln.mymodels.v1"; // models saved inside Kiln ("Your models")
+const MY_MODELS_DIR = "kiln-models"; // folder in this browser's private storage (OPFS)
 const LS_MODEL = "kiln.model.v1";
 const LS_CURRENT = "kiln.current.v1"; // which chat was open, so a reload lands back in it
 const LS_LOADING = "kiln.loading.v1"; // set while a model opens; survives a tab crash
@@ -242,9 +255,10 @@ const state = {
   currentId: null,
   engine: null, // { wllama, modelId, local }
   installed: new Map(), // catalog id -> { size, model }
+  myModels: loadMyModels(), // "Your models": files kept inside Kiln on this device
   modelSupport: true,
   busy: null, // null | "loading" | "generating"
-  load: null, // { name, fromCache, controller, id }
+  load: null, // { name, fromCache, controller, id, local, mode }
   gen: null, // AbortController
   progress: new Map(), // catalog id -> { loaded, total }
   streamEl: null,
@@ -286,6 +300,7 @@ const sheetTitle = $("#sheet-title");
 const sheetLede = $("#sheet-lede");
 const sheetFoot = $("#sheet-foot");
 const modelGroups = $("#model-groups");
+const sheetAdv = $("#sheet-adv");
 const sheetNote = $("#sheet-note");
 const storageInfo = $("#storage-info");
 const removeAllBtn = $("#remove-all");
@@ -404,10 +419,41 @@ function confirmHeavy(model) {
   const tooBig = model.bytes > 1.4e9 || (mem > 0 && mem <= 2 && model.bytes > 350e6) || (mem > 0 && mem <= 4 && model.bytes > 900e6);
   if (!tooBig) return true;
   return confirm(
-    `${model.name} is ${formatSize(model.bytes)} and needs ${model.needs}. ` +
+    `${model.plain || model.name} is ${formatSize(model.bytes)} and needs ${model.needs}. ` +
     "This device may not have enough free memory to open it, and the tab can close itself without warning.\n\n" +
-    "Qwen2.5 0.5B, Qwen3 0.6B or SmolLM2 360M are much safer choices. Press OK to try anyway."
+    "Every model in the Best picks list is a much safer choice. Press OK to try anyway."
   );
+}
+
+// Device + browser check, run once when the page starts. Browsers hide most of
+// these numbers, so "unknown" is normal: we only get more careful when a
+// device reports low memory or few cores, never less. The result picks one
+// starter model ("Best for this device") and decides whether chat can run at
+// all (it needs WebAssembly).
+function detectDevice() {
+  const mem = Number(navigator.deviceMemory) || 0; // GB, coarse; missing on Safari/Firefox
+  const cores = Number(navigator.hardwareConcurrency) || 0;
+  const touch = (navigator.maxTouchPoints || 0) > 0 || "ontouchstart" in window;
+  const small = isSmallScreen();
+  let wasm = false;
+  try { wasm = typeof WebAssembly === "object" && typeof WebAssembly.instantiate === "function"; } catch { wasm = false; }
+  let canSave = false;
+  try { canSave = !!(navigator.storage && typeof navigator.storage.getDirectory === "function"); } catch { canSave = false; }
+  const low = (mem > 0 && mem <= 2) || (cores > 0 && cores <= 2);
+  const strong = !small && mem >= 8 && cores >= 8;
+  const recommendId = !wasm ? null : low ? "smollm2-360m" : strong ? "qwen3-0.6b" : "qwen2.5-0.5b";
+  const why = low
+    ? "This device reports limited memory or processor speed, so Kiln picked the lighter model."
+    : strong
+      ? "This device has plenty of memory and processor cores, so Kiln picked the newest model."
+      : isSmallScreen()
+        ? "This looks like a phone, so Kiln picked the safest all-round model."
+        : "This is a safe first pick for most laptops and tablets.";
+  return { mem, cores, small, touch, wasm, canSave, low, strong, recommendId, why };
+}
+const device = detectDevice();
+function recommendedModel() {
+  return device.recommendId ? modelById(device.recommendId) : null;
 }
 
 let toastTimer = 0;
@@ -630,6 +676,212 @@ async function removeAllInstalled() {
   toast(`Removed ${removed} model${removed === 1 ? "" : "s"} from this browser.`);
   renderAll();
   if (!sheet.hidden) renderModels();
+}
+
+/* ---------- Your models: kept inside Kiln on this device ---------- */
+// Models saved here live in the browser's private storage (OPFS) and are
+// listed from a small manifest in localStorage. Unlike the downloaded catalog
+// models, these can be any file — typically the kiln_model.gguf a Colab run
+// exported, saved with "Save to Chat" on the Train page. They stay after the
+// tab (and Colab) closes, so chat keeps working without the notebook running.
+
+function loadMyModels() {
+  try {
+    const data = JSON.parse(localStorage.getItem(LS_MYMODELS) || "[]");
+    if (!Array.isArray(data)) return [];
+    return data.filter((m) => m && typeof m.id === "string" && typeof m.file === "string" && typeof m.name === "string");
+  } catch {
+    return [];
+  }
+}
+function saveMyModels() {
+  try { localStorage.setItem(LS_MYMODELS, JSON.stringify(state.myModels)); } catch { /* storage full */ }
+}
+async function myModelsDir(create = true) {
+  if (!device.canSave) throw new Error("This browser cannot keep saved models between visits (private windows often block it).");
+  const root = await navigator.storage.getDirectory();
+  return root.getDirectoryHandle(MY_MODELS_DIR, { create });
+}
+function cleanModelName(name, fallback) {
+  const text = String(name || "").replace(/\.gguf$/i, "").replace(/\s+/g, " ").trim().slice(0, 60);
+  return text || fallback || "My model";
+}
+
+// Drop manifest rows whose file is no longer in storage (e.g. the person
+// cleared site data for one part of the storage but not the other).
+async function refreshMyModels() {
+  state.myModels = loadMyModels();
+  if (!device.canSave || !state.myModels.length) return;
+  try {
+    const dir = await myModelsDir(false);
+    const alive = [];
+    for (const m of state.myModels) {
+      try { await dir.getFileHandle(m.file); alive.push(m); } catch { /* file is gone */ }
+    }
+    if (alive.length !== state.myModels.length) {
+      state.myModels = alive;
+      saveMyModels();
+    }
+  } catch { /* no folder saved yet */ }
+}
+
+// Stream a model file from a URL straight into Kiln's storage. Used by the
+// Train page's "Save to Chat" link (index.html?keep=<file>&name=<title>).
+async function downloadToApp(url, rawName, { signal } = {}) {
+  if (!device.canSave) throw new Error("this browser cannot keep saved models between visits (private windows often block it).");
+  const res = await fetch(url, { signal, cache: "no-store" });
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) throw new Error("the save link has expired. Start the notebook again, finish a run, and press Save to Chat while the session is open.");
+    throw new Error(`the training session answered with an error (${res.status}).`);
+  }
+  const total = Number(res.headers.get("content-length")) || 0;
+  const id = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const file = `${id}.gguf`;
+  const dir = await myModelsDir(true);
+  const handle = await dir.getFileHandle(file, { create: true });
+  const writable = await handle.createWritable();
+  let loaded = 0;
+  let paintFrame = 0;
+  const queuePaint = () => {
+    if (paintFrame) return;
+    paintFrame = requestAnimationFrame(() => {
+      paintFrame = 0;
+      if (state.load && state.load.mode === "save") paintSaveLoader(loaded, total);
+    });
+  };
+  try {
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      await writable.write(value);
+      loaded += value.byteLength;
+      queuePaint();
+    }
+    await writable.close();
+  } catch (err) {
+    try { await writable.abort(); } catch { /* already closed */ }
+    try { await dir.removeEntry(file); } catch { /* nothing written */ }
+    throw err;
+  } finally {
+    if (paintFrame) cancelAnimationFrame(paintFrame);
+  }
+  if (loaded <= 0) {
+    try { await dir.removeEntry(file); } catch { /* ignore */ }
+    throw new Error("the download was empty.");
+  }
+  const entry = { id, name: cleanModelName(rawName, "My model"), file, bytes: loaded, addedAt: Date.now() };
+  state.myModels.unshift(entry);
+  saveMyModels();
+  return entry;
+}
+
+async function openMyModel(entry) {
+  if (state.busy) return;
+  closeSheet();
+  await disposeEngine();
+  state.busy = "loading";
+  state.load = { id: null, name: entry.name, fromCache: false, local: true, myId: entry.id, controller: null };
+  renderAll();
+  const engine = engineInstance();
+  try {
+    const dir = await myModelsDir(false);
+    const handle = await dir.getFileHandle(entry.file);
+    const file = await handle.getFile();
+    const lim = limitFor(file.size || entry.bytes);
+    await engine.wllama.loadModel([file], {
+      n_gpu_layers: 0, // CPU backend, see limitFor()
+      n_ctx: lim.ctx,
+      n_batch: lim.batch,
+      n_ubatch: lim.batch,
+      n_threads: threadCount(),
+    });
+    engine.local = { name: `${entry.name}.gguf`, bytes: file.size || entry.bytes, myId: entry.id };
+    engine.limits = lim;
+    engine.modelId = null;
+    setNotice("");
+    toast(`${entry.name} is open. It is saved in Kiln, so it works without Colab.`);
+  } catch (err) {
+    console.error(err);
+    await disposeEngine();
+    if (err && err.name === "NotFoundError") {
+      state.myModels = state.myModels.filter((m) => m.id !== entry.id);
+      saveMyModels();
+      setNotice(`${entry.name} is no longer in this browser's storage. Save it again from the Train page, or pick a model from the list.`, "warn");
+    } else {
+      setNotice(`Couldn't open ${entry.name}: ${friendlyError(err)}`, "warn");
+    }
+  } finally {
+    state.busy = null;
+    state.load = null;
+    renderAll();
+  }
+}
+
+async function removeMyModel(entry) {
+  if (state.busy) return;
+  if (!confirm(`Remove “${entry.name}” from Kiln? It stays in this browser only, so you would need to save it again to chat with it later.`)) return;
+  try {
+    const dir = await myModelsDir(false);
+    await dir.removeEntry(entry.file);
+  } catch { /* already gone */ }
+  if (state.engine?.local?.myId === entry.id) await disposeEngine();
+  state.myModels = state.myModels.filter((m) => m.id !== entry.id);
+  saveMyModels();
+  toast(`Removed ${entry.name} from this device.`);
+  renderAll();
+  if (!sheet.hidden) renderModels();
+}
+
+// Arrives from the Train page's "Save to Chat" link after a finished run:
+// index.html?keep=<model file url>&name=<run title>. The link is stripped
+// from the address bar straight away so a reload doesn't download again.
+async function saveFromTrainLink() {
+  let url = "", name = "";
+  try {
+    const params = new URLSearchParams(location.search);
+    url = params.get("keep") || "";
+    name = params.get("name") || "";
+    if (url) history.replaceState(null, "", location.pathname + location.hash);
+  } catch { return; }
+  if (!url) return;
+  if (!/^https?:\/\//i.test(url)) {
+    setNotice("That save link isn't valid. Open the Train page, finish a run, and press Save to Chat again.", "warn");
+    return;
+  }
+  if (!device.canSave) {
+    setNotice("This browser can't keep saved models between visits (private windows often block it). On the Train page, press Download next to kiln_model.gguf instead, then open it under Models → Advanced.", "warn");
+    return;
+  }
+  if (state.busy) return;
+  const label = cleanModelName(name, "My model");
+  state.busy = "loading";
+  state.load = { id: null, name: label, fromCache: false, local: false, mode: "save", controller: new AbortController() };
+  state.progress.delete("__save__");
+  renderAll();
+  let saved = null;
+  try {
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+    await downloadToApp(url, label, { signal: state.load.controller.signal });
+    await refreshMyModels();
+    saved = state.myModels[0] || null;
+  } catch (err) {
+    const aborted = state.load?.controller?.signal.aborted || err?.name === "AbortError";
+    console.error(err);
+    if (aborted) setNotice("Saving cancelled. Nothing was kept.", "ok");
+    else if (/fetch|network|load failed/i.test(String(err?.message || err))) {
+      setNotice("Couldn't reach the training session. Is the Colab tab still running? Start the notebook again, wait for the finished run, and press Save to Chat while it is open.", "warn");
+    } else setNotice(`Couldn't save the model: ${friendlyError(err)}`, "warn");
+  } finally {
+    state.busy = null;
+    state.load = null;
+    state.progress.delete("__save__");
+    renderAll();
+  }
+  if (saved) {
+    openSheet();
+    setNotice(`${saved.name} is saved in Kiln (${formatSize(saved.bytes)}) and listed under Your models — it works without Colab, even offline.`, "ok");
+  }
 }
 
 /* ---------- Chat ---------- */
@@ -1091,13 +1343,23 @@ function renderPrompts() {
 function renderEmpty() {
   const ready = isModelReady();
   const installed = state.installed.size > 0;
+  const rec = recommendedModel();
+  if (!device.wasm) {
+    emptySub.textContent = "This browser can't run chat models — it is missing a feature called WebAssembly. Update this browser, or open Kiln in the latest Chrome, Edge, Firefox or Safari.";
+    emptyCta.hidden = true;
+    return;
+  }
   emptySub.textContent = ready
     ? "Ask anything. Your conversation stays in this browser."
-    : installed
-      ? "Your model is saved in this browser. Open it to start chatting — no download needed."
-      : "Pick a small model first, or open a GGUF file you already have. Everything runs inside this tab — nothing is sent to a server.";
+    : state.myModels.length && !installed
+      ? `You have ${state.myModels.length === 1 ? "a model" : state.myModels.length + " models"} saved in Kiln. Open ${state.myModels.length === 1 ? "it" : "one"} from “Your models” to chat — no Colab and no internet needed.`
+      : installed
+        ? "Your model is saved in this browser. Open it to start chatting — no download needed."
+        : rec
+          ? `Start with one small model: “${rec.plain}” (${formatSize(rec.bytes)}) is a safe pick for this device. It downloads once, then everything runs on this device — nothing is sent to a server.`
+          : "Choose a small model to begin. It downloads once, then everything runs on this device — nothing is sent to a server.";
   emptyCta.hidden = ready;
-  emptyCta.textContent = installed ? "Open my model" : "Choose a model";
+  emptyCta.textContent = installed ? "Open my model" : rec ? `Choose “${rec.plain}”` : "Choose a model";
 }
 
 function renderThread() {
@@ -1167,6 +1429,20 @@ function renderThread() {
 function renderLoader() {
   const load = state.load;
   if (!load) return;
+  if (load.mode === "save") {
+    loaderTitle.textContent = `Saving ${load.name}`;
+    loaderText.textContent = "Copying the model from your Colab session into Kiln. Keep both tabs open until this finishes — after that it opens without Colab and works offline.";
+    loaderCancel.hidden = false;
+    const progress = state.progress.get("__save__");
+    if (progress && progress.loaded > 0) paintSaveLoader(progress.loaded, progress.total);
+    else {
+      loaderBar.classList.add("is-indeterminate");
+      loaderFill.style.width = "";
+      loaderDetail.textContent = "";
+      loaderBar.removeAttribute("aria-valuenow");
+    }
+    return;
+  }
   if (load.local) {
     loaderTitle.textContent = `Opening ${load.name}`;
     loaderText.textContent = "Reading the model file from this device. If it is large this can take a few seconds.";
@@ -1204,6 +1480,23 @@ function paintLoader(loaded, total) {
   loaderFill.style.width = `${Math.max(1, pct)}%`;
   loaderDetail.textContent = `${formatSize(loaded)} of ${formatSize(total)} · ${Math.round(pct)}%`;
   loaderBar.setAttribute("aria-valuenow", String(Math.round(pct)));
+}
+
+function paintSaveLoader(loaded, total) {
+  if (state.busy !== "loading" || state.load?.mode !== "save") return;
+  loaderTitle.textContent = `Saving ${state.load.name}`;
+  loaderText.textContent = "Copying the model from your Colab session into Kiln. Keep both tabs open until this finishes — after that it opens without Colab and works offline.";
+  loaderBar.classList.remove("is-indeterminate");
+  if (total > 0) {
+    const pct = Math.max(0, Math.min(100, (loaded / total) * 100));
+    loaderFill.style.width = `${Math.max(1, pct)}%`;
+    loaderDetail.textContent = `${formatSize(loaded)} of ${formatSize(total)} · ${Math.round(pct)}%`;
+    loaderBar.setAttribute("aria-valuenow", String(Math.round(pct)));
+  } else {
+    loaderFill.style.width = "100%";
+    loaderDetail.textContent = `${formatSize(loaded)} saved…`;
+    loaderBar.removeAttribute("aria-valuenow");
+  }
 }
 
 function renderChatArea() {
@@ -1259,7 +1552,7 @@ function renderComposer() {
 
 function renderDock() {
   if (state.busy === "loading" && state.load) {
-    const verb = state.load.local || state.load.fromCache ? "Opening" : "Downloading";
+    const verb = state.load.mode === "save" ? "Saving" : state.load.local || state.load.fromCache ? "Opening" : "Downloading";
     dockMeta.textContent = `${verb} ${state.load.name}…`;
   } else if (state.busy === "generating") {
     dockMeta.textContent = "Writing a reply on this device — keep this tab open…";
@@ -1278,6 +1571,7 @@ function renderAll() {
   renderChip();
   renderComposer();
   renderDock();
+  renderMyModels();
   if (!sheet.hidden) renderModels();
 }
 
@@ -1291,9 +1585,11 @@ function actionButton(label, cls, handler) {
 }
 
 function renderModels() {
+  renderMyModels();
   modelGroups.replaceChildren();
   const loadedId = state.engine?.modelId || null;
-  const busy = !!state.busy;
+  const busy = !!state.busy || !device.wasm;
+  const rec = recommendedModel();
   let anyInstalled = false;
 
   // One section per group, in the order defined in models.js. Any model not
@@ -1333,13 +1629,20 @@ function renderModels() {
     const top = make("div", "model-top");
     const titleWrap = make("div");
     const h3 = make("h3");
-    h3.append(document.createTextNode(model.name));
-    const tag = make("span", `model-tag${model.tag === "Recommended" ? " is-rec" : ""}`);
+    h3.append(document.createTextNode(model.plain || model.name));
+    if (rec && rec.id === model.id) {
+      const dev = make("span", "model-tag is-device");
+      dev.textContent = "Best for this device";
+      h3.append(dev);
+    }
+    const tag = make("span", `model-tag${model.tag === "Best all-round" ? " is-rec" : ""}`);
     tag.textContent = model.tag;
     h3.append(tag);
     const meta = make("p", "model-meta");
-    meta.textContent = `${model.family} · ${model.params} parameters · ${formatSize(model.bytes)} · ${model.needs}`;
-    titleWrap.append(h3, meta);
+    meta.textContent = `${formatSize(model.bytes)} download · needs ${model.needs}`;
+    const real = make("p", "model-real");
+    real.textContent = `Model: ${model.name} · ${model.params} parameters`;
+    titleWrap.append(h3, meta, real);
     top.append(titleWrap);
     li.append(top);
 
@@ -1402,19 +1705,86 @@ function renderModels() {
   // Storage + foot
   let storedBytes = 0;
   for (const entry of state.installed.values()) storedBytes += entry.size;
+  let myBytes = 0;
+  for (const m of state.myModels) myBytes += Number(m.bytes) || 0;
   const parts = [];
-  if (state.installed.size) parts.push(`${state.installed.size} model${state.installed.size === 1 ? "" : "s"} saved (${formatSize(storedBytes)})`);
+  if (state.installed.size) parts.push(`${state.installed.size} model${state.installed.size === 1 ? "" : "s"} downloaded (${formatSize(storedBytes)})`);
+  if (state.myModels.length) parts.push(`Your models: ${formatSize(myBytes)}`);
   storageInfo.textContent = parts.join(" · ") || "No models saved yet";
   const loadedInUse = !!state.engine?.modelId;
   const removable = [...state.installed.keys()].filter((id) => id !== loadedId).length;
   removeAllBtn.hidden = removable === 0;
-  removeAllBtn.disabled = busy;
-  removeAllBtn.textContent = "Remove saved models";
+  removeAllBtn.disabled = !!state.busy;
+  removeAllBtn.textContent = "Remove downloaded models";
 
-  sheetNote.innerHTML = state.modelSupport
-    ? `${lowMemoryDevice() ? "<strong>This device looks memory-limited.</strong> Start with a model under <em>Light &amp; quick</em>; larger ones may close the tab when they open. " : ""}Models run entirely in this tab with <a href="https://github.com/ngxson/wllama" target="_blank" rel="noopener">wllama</a> (llama.cpp in WebAssembly). Best in desktop Chrome, Edge or Firefox. Small models give short, simple answers — that is normal. <a href="docs.html#models">Help me choose</a>`
-    : "This browser can't store models between visits (private windows often block it). You can still open a GGUF file from this device, but it won't be kept after you close the tab.";
+  if (!device.wasm) {
+    sheetNote.innerHTML = "<strong>This browser can't run chat models.</strong> It is missing a feature called WebAssembly. Update the browser, or try the latest Chrome, Edge, Firefox or Safari on this device.";
+  } else if (state.modelSupport) {
+    sheetNote.innerHTML = `${lowMemoryDevice() ? "<strong>This device looks low on memory.</strong> Start with the model marked “Best for this device” or one tagged “Older devices”; larger ones may close the tab when they open. " : ""}Models run entirely in this tab and stay on this device. Small models give short, simple answers — that is normal. <a href="docs.html#models">Help me choose</a>`;
+  } else {
+    sheetNote.innerHTML = "This browser can't keep downloaded models between visits (private windows often block it). You can still open a model file from Advanced below, but it won't be kept after you close the tab.";
+  }
   if (loadedInUse && removable === 0 && state.installed.size === 1) removeAllBtn.hidden = true;
+}
+
+// "Your models": files saved inside Kiln (from the Train page's Save to Chat
+// link). Shown at the top of the model sheet whenever there are any.
+function renderMyModels() {
+  const box = $("#my-models");
+  if (!box) return;
+  box.replaceChildren();
+  const items = state.myModels;
+  box.hidden = items.length === 0;
+  if (!items.length) return;
+  const section = make("section", "model-group");
+  const head = make("header", "group-head");
+  const title = make("h3");
+  title.textContent = "Your models";
+  const hint = make("p");
+  hint.textContent = "Kept in Kiln on this device — open them without Colab or an internet connection";
+  head.append(title, hint);
+  const list = make("ul", "model-list");
+  const busy = !!state.busy;
+  for (const m of items) {
+    const li = make("li", "model my-model");
+    li.dataset.id = m.id;
+    const inUse = state.engine?.local?.myId === m.id;
+    if (inUse) li.classList.add("is-inuse");
+    const top = make("div", "model-top");
+    const wrap = make("div");
+    const h3 = make("h3");
+    h3.append(document.createTextNode(m.name));
+    const tag = make("span", "model-tag is-device");
+    tag.textContent = "Saved in Kiln";
+    h3.append(tag);
+    const meta = make("p", "model-meta");
+    meta.textContent = `${formatSize(m.bytes) || "model file"} · works offline, no Colab needed`;
+    wrap.append(h3, meta);
+    top.append(wrap);
+    li.append(top);
+    const blurb = make("p", "model-blurb");
+    blurb.textContent = "A model you trained or saved for this app. It stays on this device until you remove it or clear this site's data.";
+    li.append(blurb);
+    const foot = make("div", "model-foot");
+    if (inUse) {
+      const stateEl = make("span", "model-state");
+      stateEl.textContent = "In use now";
+      foot.append(stateEl);
+    } else {
+      const open = actionButton(isModelReady() ? "Switch to this model" : "Open model", "btn-ember", () => openMyModel(m));
+      open.disabled = busy || !device.wasm;
+      const remove = make("button", "link-btn");
+      remove.type = "button";
+      remove.textContent = "Remove";
+      remove.disabled = busy;
+      remove.addEventListener("click", () => removeMyModel(m));
+      foot.append(open, remove);
+    }
+    li.append(foot);
+    list.append(li);
+  }
+  section.append(head, list);
+  box.append(section);
 }
 
 /* ---------- Sheet + sidebar open/close ---------- */
@@ -1486,8 +1856,6 @@ loaderCancel.addEventListener("click", () => state.load?.controller?.abort());
 $("#notice-close").addEventListener("click", () => setNotice(""));
 removeAllBtn.addEventListener("click", removeAllInstalled);
 $("#local-file-btn").addEventListener("click", () => localFileInput.click());
-$("#dock-file").addEventListener("click", () => localFileInput.click());
-$("#composer-file").addEventListener("click", () => localFileInput.click());
 localFileInput.addEventListener("change", () => {
   const file = localFileInput.files?.[0];
   localFileInput.value = "";
@@ -1537,7 +1905,11 @@ async function boot() {
   else $("#colab-meta").textContent = "Free GPU";
 
   await refreshInstalled();
+  await refreshMyModels();
   renderAll();
+  if (!device.wasm) {
+    setNotice("This browser can't run chat models — it is missing a feature called WebAssembly. Update it, or open Kiln in the latest Chrome, Edge, Firefox or Safari.", "warn");
+  }
 
   // Kiln never opens a model on its own at startup. A model saved by the
   // browser is only listed as "saved"; it loads when the person presses Open.
@@ -1582,18 +1954,24 @@ async function boot() {
     );
   }
 
-  // index.html?open=gguf comes from the Train page ("Open my model in Chat").
-  // Land the person on the local-file card so they can pick the kiln_model.gguf
-  // their notebook exported. The file picker itself needs a real click.
-  if (openGgufRequested() && !state.busy) {
+  // Arrives from the Train page's "Save to Chat" link: copy the finished model
+  // into Kiln's own storage so chat keeps working after Colab is gone.
+  await saveFromTrainLink();
+
+  // index.html?open=gguf comes from the notebook ("Open my model in Chat").
+  // Land the person on the model-file card (under Advanced) so they can pick
+  // the kiln_model.gguf their notebook exported. The file picker itself needs
+  // a real click, so only the card is revealed and highlighted here.
+  if (openGgufRequested() && !state.busy && !state.myModels.length) {
     openSheet();
+    if (sheetAdv) sheetAdv.open = true;
     const picker = $("#local-file-btn");
     if (picker) {
       picker.classList.add("is-highlight");
       requestAnimationFrame(() => picker.scrollIntoView({ block: "center" }));
       picker.focus({ preventScroll: true });
     }
-    setNotice("Press “Open a GGUF file from this device” and choose the kiln_model.gguf your notebook exported. It runs in this tab and nothing is uploaded.", "ok");
+    setNotice("Under Advanced, press “Open a GGUF file (.gguf)” and choose the kiln_model.gguf your notebook exported. It runs in this tab and nothing is uploaded. To keep it for later, press Save to Chat on the Train page while the notebook is still running.", "ok");
   }
 }
 

@@ -1227,6 +1227,13 @@ select.jb-input {
   font-size: .78rem; font-weight: 700; color: var(--t-mint-2); text-decoration: none;
 }
 .jb-file-link:hover { background: var(--t-mint); color: var(--t-mint-ink); border-color: transparent; }
+.jb-file-actions { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.jb-file-keep { border-color: hsl(42 92% 62% / .45); background: hsl(42 92% 58% / .12); color: #ffd98a; }
+.jb-file-keep:hover { background: #ffd98a; color: #2a1d0e; }
+@media (max-width: 560px) {
+  .jb-files li { flex-wrap: wrap; }
+  .jb-file-actions { width: 100%; justify-content: flex-start; }
+}
 .jb-empty { font-size: .82rem; line-height: 1.55; color: var(--t-ink-3); }
 
 /* collapsible extras */
@@ -1486,8 +1493,8 @@ select.jb-input {
                     <label class="jb-seg-opt"><input type="radio" name="data_source" value="bundled" checked><span>Bundled sample</span></label>
                     <label class="jb-seg-opt"><input type="radio" name="data_source" value="upload"><span>My own CSV / JSON</span></label>
                   </div>
-                  <p class="jb-hint only-bundled">Six sample rows &mdash; perfect for a first test run. No file needed.</p>
-                  <p class="jb-hint only-upload">Upload a file or paste CSV (with a header row like <code>question,answer</code>) or JSON chat examples &mdash; up to <strong>2 MB</strong> per run. They go straight to your Colab session. <a href="docs.html#datasets">Accepted formats</a>.</p>
+                  <p class="jb-hint only-bundled">40 sample questions and answers about Kiln &mdash; enough for a real first run. No file needed.</p>
+                  <p class="jb-hint only-upload">Upload a file or paste CSV (with a header row like <code>question,answer</code>) or JSON chat examples &mdash; JSON Lines and most common chat formats work too. Up to <strong>2 MB</strong> per run. They go straight to your Colab session. <a href="docs.html#datasets">Accepted formats</a>.</p>
                   <div class="tr-upload-row only-upload">
                     <label class="btn btn-small tr-upload-btn" for="jb-data-file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>Upload a file</label>
                     <input class="tr-file-input" id="jb-data-file" type="file" accept=".csv,.json,.jsonl,.ndjson,.tsv,.txt,text/csv,text/plain,application/json">
@@ -1512,9 +1519,9 @@ select.jb-input {
 
                   <div class="jb-form-grid tr-params">
                     <div class="jb-field">
-                      <div class="jb-field-top"><label for="jb-epochs">Epochs</label><output id="jb-epochs-out" for="jb-epochs">2</output></div>
-                      <input class="jb-range" id="jb-epochs" type="range" min="1" max="10" step="1" value="2">
-                      <p class="jb-hint">How many times the model reads your examples. Two or three is plenty for a small file; up to 10 for a bigger one (it takes that many times longer).</p>
+                      <div class="jb-field-top"><label for="jb-epochs">Epochs</label><output id="jb-epochs-out" for="jb-epochs">8</output></div>
+                      <input class="jb-range" id="jb-epochs" type="range" min="1" max="30" step="1" value="8">
+                      <p class="jb-hint">How many times the model reads your examples. Eight is a good default; go up to 30 for more steps on a bigger file (it takes that many times longer). The preview shows the total steps.</p>
                     </div>
                     <div class="jb-field">
                       <label for="jb-lr">Learning rate</label>
@@ -1609,17 +1616,17 @@ select.jb-input {
                 </div>
                 <div class="tr-pv-main">
                   <b class="tr-pv-title" id="jb-pv-title">Qwen2.5 0.5B</b>
-                  <p class="tr-pv-sub" id="jb-pv-sub">Bundled sample &middot; 6 examples</p>
+                  <p class="tr-pv-sub" id="jb-pv-sub">Bundled sample &middot; 40 examples &middot; about 72 steps</p>
                 </div>
                 <dl class="tr-pv-list">
-                  <div><dt>Epochs</dt><dd id="jb-pv-epochs">2</dd></div>
+                  <div><dt>Epochs</dt><dd id="jb-pv-epochs">8</dd></div>
                   <div><dt>Max length</dt><dd id="jb-pv-ctx">512 tokens</dd></div>
                   <div><dt>LoRA rank</dt><dd id="jb-pv-rank">16</dd></div>
                   <div><dt>Learning rate</dt><dd id="jb-pv-lr">0.0002</dd></div>
                   <div><dt>Output</dt><dd id="jb-pv-out">kiln_model.gguf (Q4_K_M)</dd></div>
                   <div><dt>Runs on</dt><dd id="jb-pv-runner">Not connected</dd></div>
                 </dl>
-                <p class="tr-summary" id="jb-summary" aria-live="polite">Qwen2.5 0.5B &middot; bundled sample &middot; 2 epochs &middot; rank 16 &middot; kiln_model.gguf (Q4_K_M)</p>
+                <p class="tr-summary" id="jb-summary" aria-live="polite">Qwen2.5 0.5B &middot; bundled sample &middot; 8 epochs &middot; rank 16 &middot; kiln_model.gguf (Q4_K_M)</p>
                 <div class="tr-start">
                   <button class="btn jb-cta tr-cta" id="jb-submit" type="submit">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>
@@ -2042,7 +2049,7 @@ const CFG_DEFAULTS = {
   data_source: "bundled",
   data_text: "",
   test_prompt: "What is Kiln?",
-  epochs: 2,
+  epochs: 8,
   max_len: 512,
   lora_r: 16,
   learning_rate: 0.0002,
@@ -2121,7 +2128,7 @@ const el = (tag, attrs = {}, ...kids) => {
 // Ready-made projects: one tap fills in the model, data, prompt, run name and a
 // few settings. "upload" presets carry their own small dataset as text.
 const SUPPORT_CSV = `question,answer
-"Where is my order?","Open the link in your order email to see where your parcel is. It usually arrives within 3 to 5 working days."
+"Where is my order?","Open the tracking link in your order confirmation email. It shows the latest scan from the courier."
 "Can I change my delivery address?","Yes, if your order has not shipped yet. Reply to your order email with the new address and we will update it."
 "How do I reset my password?","Open the sign-in page, choose Forgot password, and follow the link we email you. The link works for 30 minutes."
 "How long do refunds take?","Refunds go back to your original payment method within 5 to 10 working days after we receive the return."
@@ -2130,7 +2137,34 @@ const SUPPORT_CSV = `question,answer
 "My item arrived damaged.","Sorry about that. Send a photo of the item and the packaging in your reply and we will send a free replacement."
 "Can I cancel my order?","You can cancel free of charge until the order ships. After that, you can return it within 30 days."
 "Do you have a size guide?","Yes. Every product page has a Size guide link with measurements in centimetres and inches."
-"How do I contact a person?","Reply to this message with your question and a support agent will answer within one working day."`;
+"How do I contact a person?","Reply to this message with your question and a support agent will answer within one working day."
+"What payment methods do you accept?","We accept major debit and credit cards, PayPal, and gift cards bought from our store."
+"When will my card be charged?","Your card is charged when the order is placed. If an item is out of stock, that part is refunded within 3 working days."
+"Can I use two discount codes?","Only one discount code can be used per order. The best one will be applied at checkout."
+"My discount code is not working.","Check that it has not expired and that the items in your basket are included in the offer. If it still fails, reply with the code and we will look."
+"How do I track my return?","Use the returns portal link in your return confirmation email. It shows when your parcel reaches our warehouse."
+"Do I pay for return shipping?","Returns are free for faulty items. For a change of mind, a small return fee is taken off your refund."
+"Can I exchange an item instead of a refund?","Yes. Choose Exchange in the returns portal and pick the new size or colour. We send it once we receive the old item."
+"I received the wrong item.","Sorry about the mix-up. Reply with your order number and a photo of the item and we will send the right one straight away."
+"Is my item covered by warranty?","Every product has a 2-year warranty against faults. Reply with your order number and a photo, and we will repair or replace it."
+"Can I order without an account?","Yes. Choose Continue as guest at checkout. You can still track the order with the link in your email."
+"How do I delete my account?","Sign in, open Account settings, and choose Delete account. Orders still in transit will be delivered as normal."
+"Do you deliver on weekends?","Standard delivery runs Monday to Saturday. Express orders placed before 2 pm on Friday arrive on Saturday."
+"Can I add an item to my order?","Once an order is placed it cannot be changed. Place a second order and both will be delivered together when possible."
+"Why was my payment declined?","The most common reasons are a wrong card number, a billing address that does not match, or a block from your bank. Try another card or call your bank."
+"How do I leave a product review?","Open the product page and choose Write a review. Reviews can be posted up to 90 days after delivery."
+"Can I pre-order an out-of-stock item?","If a product page shows Pre-order, yes. You pay now and the item ships as soon as stock arrives."
+"How do I unsubscribe from emails?","Use the Unsubscribe link at the bottom of any marketing email. Order and delivery emails will still be sent."
+"Where is your store located?","Our only shop is at 14 Harbour Road. Online orders cannot be collected there, but returns can be dropped off during opening hours."
+"Do you offer gift wrapping?","Yes. Choose Gift wrap at checkout for 3 pounds, and add a short message that we print on the card."
+"Is my personal data safe?","Yes. We only use your details to process orders and never sell them. Read the Privacy page for the full details."
+"Can I change the colour after ordering?","If the order has not shipped, reply to your order email and we will swap the colour or size for free."
+"How do I pay with a gift card?","Enter the gift card code in the Promo code box at checkout. Any remaining balance stays on the card for next time."
+"My order says delivered but I do not have it.","Check around your property and with neighbours first. If it is still missing after 24 hours, reply with your order number and we will open a claim with the courier."
+"Can I get an invoice for my order?","Yes. Open the order in your account and choose Download invoice. Guests can reply to the order email and we will send it."
+"How long do I have to return an item?","You have 30 days from the day your parcel arrives to start a return."
+"I forgot the email address for my account.","Reply with your order number and the last four digits of the card used, and we will help you find the account."
+"Can I order to a different country?","We currently deliver to addresses in the UK and Ireland only. The checkout will tell you if we cannot ship to your country."`;
 
 const STUDY_ROWS = [
   { messages: [
@@ -2159,11 +2193,71 @@ const STUDY_ROWS = [
   ] },
   { messages: [
     { role: "user", content: "Quiz me on photosynthesis." },
-    { role: "assistant", content: "Question 1 of 3: Which gas do plants take in for photosynthesis?" },
+    { role: "assistant", content: "Question 1 of 4: Which gas do plants take in for photosynthesis?" },
   ] },
   { messages: [
     { role: "user", content: "Carbon dioxide?" },
     { role: "assistant", content: "Yes, carbon dioxide. Question 2: What gas do they release, and in which part of the plant does most photosynthesis happen?" },
+  ] },
+  { messages: [
+    { role: "user", content: "Oxygen, in the leaves?" },
+    { role: "assistant", content: "Right. Most photosynthesis happens in the leaves, and the oxygen leaves through tiny pores called stomata. Question 3: What sugar do plants make?" },
+  ] },
+  { messages: [
+    { role: "user", content: "Glucose?" },
+    { role: "assistant", content: "Yes, glucose. Final question: what else does a plant need besides carbon dioxide and water?" },
+  ] },
+  { messages: [
+    { role: "user", content: "Sunlight?" },
+    { role: "assistant", content: "Correct, light from the Sun. You have got photosynthesis too. Say \"Quiz me on the planets\" to try another topic." },
+  ] },
+  { messages: [
+    { role: "user", content: "Quiz me on the planets." },
+    { role: "assistant", content: "Question 1 of 5: Which planet is closest to the Sun?" },
+  ] },
+  { messages: [
+    { role: "user", content: "Mercury." },
+    { role: "assistant", content: "Correct. Question 2: Which is the largest planet in our solar system?" },
+  ] },
+  { messages: [
+    { role: "user", content: "Jupiter?" },
+    { role: "assistant", content: "Yes, Jupiter. Question 3: Which planet is famous for its bright rings?" },
+  ] },
+  { messages: [
+    { role: "user", content: "Saturn." },
+    { role: "assistant", content: "Right. Question 4: Which planet is often called the Red Planet?" },
+  ] },
+  { messages: [
+    { role: "user", content: "Mars." },
+    { role: "assistant", content: "Correct. Final question: which planet do we live on, and which position is it from the Sun?" },
+  ] },
+  { messages: [
+    { role: "user", content: "Earth, third." },
+    { role: "assistant", content: "Spot on. You have got the planets. Say \"Quiz me on fractions\" to keep going." },
+  ] },
+  { messages: [
+    { role: "user", content: "Quiz me on fractions." },
+    { role: "assistant", content: "Question 1 of 5: What is one half plus one quarter?" },
+  ] },
+  { messages: [
+    { role: "user", content: "Three quarters?" },
+    { role: "assistant", content: "Yes, 3/4. Question 2: which fraction is bigger, 2/3 or 3/5?" },
+  ] },
+  { messages: [
+    { role: "user", content: "2/3?" },
+    { role: "assistant", content: "Correct: 2/3 is about 0.67 and 3/5 is 0.6. Question 3: what is 1/3 of 12?" },
+  ] },
+  { messages: [
+    { role: "user", content: "4." },
+    { role: "assistant", content: "Right. Question 4: what is 5/8 written as a decimal?" },
+  ] },
+  { messages: [
+    { role: "user", content: "0.625." },
+    { role: "assistant", content: "Exactly. Final question: what is 2/5 plus 1/5?" },
+  ] },
+  { messages: [
+    { role: "user", content: "3/5." },
+    { role: "assistant", content: "Correct, and it cannot be simplified. You have got fractions. Say \"Quiz me on another topic\" to keep practising." },
   ] },
 ];
 const STUDY_JSON = JSON.stringify(STUDY_ROWS, null, 2);
@@ -2178,39 +2272,70 @@ const RECIPE_CSV = `question,answer
 "Can I freeze banana bread?","Yes. Wrap the slices well and freeze for up to three months. Thaw at room temperature or toast from frozen."
 "What is a good topping for porridge?","Sliced banana with a spoon of peanut butter, or berries and a little honey."
 "How do I make roast potatoes crisp?","Parboil them for 8 minutes, shake in the pan, and roast in hot oil without crowding."
-"How spicy is a medium curry?","Mildly spicy: you feel some warmth but it should not overpower the other flavours."`;
+"How spicy is a medium curry?","Mildly spicy: you feel some warmth but it should not overpower the other flavours."
+"How do I cook white rice?","Use one part rice to two parts water, bring to the boil, cover and simmer on low for 12 minutes, then rest for 5 minutes."
+"Why did my rice go sticky?","Too much water or too much stirring. Rinse the rice first, do not stir while it simmers, and fluff with a fork at the end."
+"How do I make scrambled eggs creamy?","Cook them on low heat, stir slowly, and take them off the heat while they still look slightly wet."
+"Can I use olive oil for frying?","Yes, for medium heat and gentle frying. For very high heat, a neutral oil like sunflower or vegetable is better."
+"How do I know when chicken is cooked?","Cut into the thickest part: the juices should run clear and the meat should not be pink. A food thermometer should read 74 degrees Celsius."
+"How do I soften butter quickly?","Cut it into small cubes and leave it on the counter for about 15 minutes, or grate it cold into the mix."
+"What can I do with stale bread?","Make toast, croutons, breadcrumbs or bread and butter pudding. Stale bread is also good for French toast."
+"How do I keep herbs fresh for longer?","Stand them in a glass of water in the fridge with a bag over the top, or chop and freeze them in an ice cube tray with oil."
+"Can I eat raw cookie dough?","Not with a standard recipe, because it contains raw egg and raw flour. Use heat-treated flour and skip the egg if you want to snack."
+"How do I thicken a soup?","Blend a cup of the soup and stir it back in, or add a spoon of cornflour mixed with cold water and simmer for two minutes."
+"How do I cook lentils?","Rinse them, cover with three times their volume of water and simmer for 20 to 25 minutes until soft. No soaking needed."
+"What is a quick vegetarian dinner?","A bean and vegetable stir-fry with rice, or pasta with tomato, garlic and chickpeas."
+"How do I store cut avocado?","Keep the stone in and press cling film onto the surface, then use within a day. A squeeze of lemon slows browning."
+"Can I reheat pasta?","Yes. Store it in the fridge within an hour and reheat to steaming hot. Eat it within two days."
+"How do I cook a baked potato in the oven?","Prick it, rub with oil and salt, and bake at 200 degrees Celsius for about an hour until a knife slides in easily."
+"Why is my cake dry?","It was probably baked a little too long or had too much flour. Spoon flour into the cup instead of scooping, and check 5 minutes before the end."
+"How do I make a simple salad dressing?","Mix three parts olive oil to one part vinegar with a pinch of salt and a little mustard."
+"How do I poach an egg?","Bring a pan of water to a gentle simmer, swirl it, and slide in a fresh egg. Cook for 3 to 4 minutes."
+"What can I use instead of sugar?","In most baking you can use honey or maple syrup, about three quarters of the amount, and lower the oven by 10 degrees."
+"How do I defrost chicken safely?","In the fridge, in a bowl on the bottom shelf, for about a day. Never defrost it on the counter."
+"How do I get more flavour from onions?","Cook them slowly in oil for 10 to 15 minutes until golden before adding anything else."
+"Can I freeze milk?","Yes, though it may separate a little when thawed. Freeze it with space at the top of the container and use within a month."
+"How do I clean mushrooms?","Wipe them with a damp cloth or rinse quickly, then dry them before cooking so they brown instead of steaming."
+"What is a good use for leftover vegetables?","Add them to an omelette, a soup or a stir-fry with leftover rice."
+"How do I know bread is done?","Tap the bottom: it should sound hollow. Let it cool on a rack so the base does not go soggy."
+"How do I make a quick tomato sauce?","Fry garlic in olive oil, add a tin of tomatoes and a pinch of salt, and simmer for 15 minutes."
+"How do I reheat soup?","Heat it gently in a pan, stirring now and then, until it is steaming hot all the way through. Add a splash of water if it is thick."`;
 
 // model is used when available; fallbackModel when the bigger model is not (no Studio connection).
 const PRESETS = [
   {
-    id: "kiln-qa", name: "Kiln Q&A", tag: "Starter",
-    desc: "Teach a tiny model what Kiln is, using the built-in sample rows.",
+    id: "kiln-qa", name: "Kiln Q&A", tag: "40 rows, bundled",
+    desc: "Teach a tiny model what Kiln is, using the built-in 40-row sample.",
     model: "Qwen/Qwen2.5-0.5B-Instruct", data: "bundled",
     title: "Kiln Q&A helper", prompt: "What is Kiln?",
-    epochs: 2, lr: 0.0002, rank: 16, maxlen: 512,
+    epochs: 8, lr: 0.0002, rank: 16, maxlen: 512,
   },
   {
-    id: "support-replies", name: "Support replies", tag: "CSV, 10 rows",
+    id: "support-replies", name: "Support replies", tag: "CSV, 37 rows",
     desc: "Short, friendly answers to common customer questions.",
     model: "Qwen/Qwen2.5-0.5B-Instruct", data: "upload", text: SUPPORT_CSV,
     title: "Support reply helper", prompt: "How do I reset my password?",
-    epochs: 2, lr: 0.0002, rank: 16, maxlen: 512,
+    epochs: 8, lr: 0.0002, rank: 16, maxlen: 512,
   },
   {
-    id: "study-coach", name: "Study coach", tag: "JSON chat",
+    id: "study-coach", name: "Study coach", tag: "JSON chat, 23 turns",
     desc: "A patient tutor that quizzes one question at a time. Uses the bigger Qwen2.5 1.5B when Kiln Studio is connected.",
     model: "Qwen/Qwen2.5-1.5B-Instruct", fallbackModel: "Qwen/Qwen2.5-0.5B-Instruct", data: "upload", text: STUDY_JSON,
     title: "Science study coach", prompt: "Quiz me on the water cycle.",
-    epochs: 3, lr: 0.0002, rank: 32, maxlen: 512,
+    epochs: 10, lr: 0.0002, rank: 32, maxlen: 512,
   },
   {
-    id: "recipe-helper", name: "Recipe helper", tag: "CSV, 10 rows",
-    desc: "A small kitchen assistant that answers from a handful of recipes and tips.",
+    id: "recipe-helper", name: "Recipe helper", tag: "CSV, 37 rows",
+    desc: "A small kitchen assistant that answers from a set of recipes and tips.",
     model: "HuggingFaceTB/SmolLM2-360M-Instruct", data: "upload", text: RECIPE_CSV,
     title: "Recipe helper", prompt: "What can I make with eggs and rice?",
-    epochs: 3, lr: 0.0005, rank: 16, maxlen: 384,
+    epochs: 8, lr: 0.0005, rank: 16, maxlen: 384,
   },
 ];
+// Rows in the bundled Kiln Q&A sample (SAMPLE_CSV in tools/kiln_studio_cell.py).
+const BUNDLED_ROWS = 40;
+// Epoch slider range and the default (same clamps as Kiln Studio's sanitize_config).
+const EPOCHS_MIN = 1, EPOCHS_MAX = 30;
 let activePreset = "";
 
 // The model a preset will actually select right now (bigger models need Studio).
@@ -2221,7 +2346,18 @@ function presetModel(p) {
   return CFG_DEFAULTS.base_model;
 }
 
-// Rough example count for the preview (CSV rows after the header, or JSON items).
+// Rough example count for the preview (CSV rows after the header, JSON items or JSON Lines).
+const WRAP_KEYS = ["examples", "rows", "data", "items", "records", "samples", "train", "training", "dataset", "conversations"];
+function countJson(j) {
+  if (Array.isArray(j)) return j.length;
+  if (j && typeof j === "object") {
+    const keys = {};
+    for (const k of Object.keys(j)) keys[k.trim().toLowerCase()] = j[k];
+    for (const k of WRAP_KEYS) if (Array.isArray(keys[k])) return keys[k].length;
+    return 1;
+  }
+  return 0;
+}
 function countExamples(text) {
   const raw = String(text || "").trim();
   if (!raw) return 0;
@@ -2229,26 +2365,27 @@ function countExamples(text) {
     // Very long text (up to 2 MB): skip JSON.parse here, it would make a phone
     // lag on every keystroke. Count the usual shapes quickly instead.
     if (/^[\[{]/.test(raw)) {
-      const hits = raw.match(/"(?:messages|question|instruction|prompt|input)"\s*:/g);
+      const hits = raw.match(/"(?:messages|conversations|question|instruction|prompt|input|user|human|text)"\s*:/g);
       return hits && hits.length ? hits.length : 1;
     }
     return Math.max(0, raw.split(/\r?\n/).filter((l) => l.trim()).length - 1);
   }
   if (/^[\[{]/.test(raw)) {
-    try {
-      const j = JSON.parse(raw);
-      if (Array.isArray(j)) return j.length;
-      if (j && Array.isArray(j.examples)) return j.examples.length;
-      if (j && Array.isArray(j.rows)) return j.rows.length;
-      return 1;
-    } catch { /* still typing JSON: fall back to a line count */ }
+    try { return countJson(JSON.parse(raw)); } catch { /* not one JSON value: maybe JSON Lines */ }
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length > 1) {
+      let ok = 0;
+      for (const l of lines.slice(0, 40)) { try { JSON.parse(l.replace(/,$/, "")); ok++; } catch { break; } }
+      if (ok === Math.min(lines.length, 40) && (ok === lines.length || lines.length > 40)) return lines.length;
+    }
+    return 0;
   }
   const lines = raw.split(/\r?\n/).filter((l) => l.trim());
   return lines.length > 1 ? lines.length - 1 : 0;
 }
 
 function presetMeta(p) {
-  const rows = p.data === "bundled" ? 6 : countExamples(p.text);
+  const rows = p.data === "bundled" ? BUNDLED_ROWS : countExamples(p.text);
   return (MODEL_LABELS[presetModel(p)] || presetModel(p)) + " \u00b7 " + rows + " example" + (rows === 1 ? "" : "s");
 }
 
@@ -2346,8 +2483,8 @@ async function probeServer(base) {
 }
 // Step 1 banner above the workspace: says to run the Colab notebook first, and
 // flips to a connected state once this page is being served by that session.
-const FIRST_WAITING_DESC = 'Training runs on a free GPU in Google Colab, not in this page. Open <code>kiln_studio.ipynb</code> in Colab, press <strong>Run all</strong>, and wait for cell 2 to print the <strong>Open Kiln Train</strong> button. Its link looks like <code>https://&hellip;trycloudflare.com/?key=&hellip;</code> &mdash; tap that link and this page opens already connected. Only then press <strong>Start training</strong>.';
-const FIRST_COLAB_DESC = 'This page is being served by your Colab session, so the GPU is ready. Pick a model and data, check the Run preview, and press <strong>Start training</strong> below. Keep the Colab tab open while it runs.';
+const FIRST_WAITING_DESC = 'Training runs on a free GPU in Google Colab, not in this page. Open <code>kiln_studio.ipynb</code> in Colab, press <strong>Run all</strong>, and wait for the <strong>Open Kiln Train</strong> button. Its link looks like <code>https://&hellip;trycloudflare.com/?key=&hellip;</code> &mdash; tap that link and this page opens already connected. Only then press <strong>Start training</strong>.';
+const FIRST_COLAB_DESC = 'This page is being served by your Colab session, so the GPU is ready. Pick a model and data, check the Run preview, and press <strong>Start training</strong> below. Keep the Colab tab open while it runs. When a run finishes, press <strong>Save to Chat</strong> next to kiln_model.gguf to keep the model in Kiln without Colab.';
 const FIRST_SERVER_KAGGLE_DESC = 'This page is connected to the training server and runs go to a free Kaggle GPU in the background. Pick a model and data and press <strong>Start training</strong> below &mdash; there is no notebook to open.';
 const FIRST_SERVER_MANUAL_DESC = 'This page is connected to the training server, but no Kaggle keys are saved, so you start the notebook yourself with the copy-paste block shown after pressing <strong>Start training</strong> below.';
 function updateFirstBanner() {
@@ -2435,8 +2572,8 @@ async function refreshServerNote() {
     renderExtraModels([]);
     box.hidden = false; box.dataset.state = "todo";
     note.textContent = saved
-      ? "The Colab Studio link is not answering. Start the notebook again in Colab, run its two cells, and tap the new Open Kiln Train link. (Or open the published Kiln site to train there.)"
-      : "Not connected to a training server. Open the Kiln Studio notebook in Colab, run its two cells, and tap the Open Kiln Train link it prints \u2014 it connects by itself.";
+      ? "The Colab Studio link is not answering \u2014 the notebook has probably stopped. Models you saved with \u201cSave to Chat\u201d still open in Chat without Colab. To train again, open kiln_studio.ipynb in Colab, press Run all, and tap the new Open Kiln Train link."
+      : "Not connected to a training server. Open kiln_studio.ipynb in Colab, press Run all, and tap the Open Kiln Train link it prints \u2014 it connects by itself. Chat and saved models keep working without Colab.";
   }
   updateStartNote();
 }
@@ -2549,7 +2686,7 @@ function applyConfig(cfg) {
   $("jb-prompt").value = String(c.test_prompt || CFG_DEFAULTS.test_prompt).slice(0, 200);
   $("jb-title").value = String(c.title || "").slice(0, 60);
   $("jb-data-text").value = String(c.data_text || "").slice(0, DATA_MAX_CHARS);
-  $("jb-epochs").value = String(Math.min(10, Math.max(1, Math.round(Number(c.epochs) || 2))));
+  $("jb-epochs").value = String(Math.min(EPOCHS_MAX, Math.max(EPOCHS_MIN, Math.round(Number(c.epochs) || CFG_DEFAULTS.epochs))));
   $("jb-maxlen").value = String(Math.min(1024, Math.max(128, Math.round((Number(c.max_len) || 512) / 128) * 128)));
   setRadio("lora_r", [8, 16, 32].includes(Number(c.lora_r)) ? Number(c.lora_r) : 16);
   $("jb-lr").value = [0.0001, 0.0002, 0.0005].includes(Number(c.learning_rate)) ? String(Number(c.learning_rate)) : "0.0002";
@@ -2569,7 +2706,7 @@ function readConfig() {
     data_source: data && data.value === "upload" ? "upload" : "bundled",
     data_text: data && data.value === "upload" ? ($("jb-data-text")?.value || "") : "",
     test_prompt: prompt || CFG_DEFAULTS.test_prompt,
-    epochs: Math.round(clamp("jb-epochs", 1, 10, 2)),
+    epochs: Math.round(clamp("jb-epochs", EPOCHS_MIN, EPOCHS_MAX, CFG_DEFAULTS.epochs)),
     max_len: Math.round(clamp("jb-maxlen", 128, 1024, 512) / 128) * 128,
     lora_r: rank && [8, 16, 32].includes(Number(rank.value)) ? Number(rank.value) : 16,
     learning_rate: [0.0001, 0.0002, 0.0005].includes(Number($("jb-lr").value)) ? Number($("jb-lr").value) : 0.0002,
@@ -2606,12 +2743,15 @@ function syncForm() {
   const c = readConfig();
   const modelText = MODEL_LABELS[c.base_model] || c.base_model;
   const upload = c.data_source === "upload";
-  const rows = upload ? countExamples($("jb-data-text")?.value || "") : 6;
+  const rows = upload ? countExamples($("jb-data-text")?.value || "") : BUNDLED_ROWS;
+  // Kiln Studio trains with a batch of 4 and holds back about 1/7 for checking.
+  const trainRows = Math.max(1, rows - (rows >= 4 ? Math.max(1, Math.floor(rows / 7)) : 0));
+  const steps = Math.max(1, Math.ceil(trainRows / 4)) * c.epochs;
   const outText = c.export_gguf ? `kiln_model.gguf (${c.quant_type})` : "kiln_adapter.zip only";
   const set = (id, text) => { const n = $(id); if (n) n.textContent = text; };
   /* Run preview rail */
   set("jb-pv-title", modelText);
-  set("jb-pv-sub", (upload ? "My CSV / JSON" : "Bundled sample") + (rows > 0 ? ` \u00b7 ${rows} example${rows === 1 ? "" : "s"}` : " \u00b7 no examples yet"));
+  set("jb-pv-sub", (upload ? "My CSV / JSON" : "Bundled sample") + (rows > 0 ? ` \u00b7 ${rows} example${rows === 1 ? "" : "s"} \u00b7 about ${steps} step${steps === 1 ? "" : "s"}` : " \u00b7 no examples yet"));
   set("jb-pv-epochs", c.epochs + " \u00d7");
   set("jb-pv-ctx", c.max_len + " tokens");
   set("jb-pv-rank", String(c.lora_r));
@@ -2721,7 +2861,8 @@ $("jb-data-file").addEventListener("change", async (event) => {
   $("jb-data-text").value = text;
   setRadio("data_source", "upload");
   const rows = countExamples(text);
-  say(`${file.name}: ${rows} example${rows === 1 ? "" : "s"} loaded${clipped ? " (cut to the first 2 MB \u2014 the limit per run)" : ""}.`, clipped ? "warn" : "ok");
+  if (rows === 0) say(`Loaded ${file.name}, but no question/answer or chat items were found in it. Check the accepted formats link below.`, "warn");
+  else say(`${file.name}: ${rows} example${rows === 1 ? "" : "s"} loaded${clipped ? " (cut to the first 2 MB \u2014 the limit per run)" : ""}.`, clipped ? "warn" : "ok");
   if (activePreset) { activePreset = ""; renderPresetState(); }
   syncForm();
 });
@@ -2880,7 +3021,7 @@ async function refreshEntry(entry) {
     globalMsg("");
   } else if (res.network) {
     entry.offline = true;
-    globalMsg("Could not reach the training server at " + API + ". Check your connection; your runs will refresh when it is back.", "bad");
+    globalMsg("Couldn\u2019t reach the training server \u2014 your Colab session has probably stopped or the connection dropped. Training and the in-run chat pause until it is back; models you pressed \u201cSave to Chat\u201d on keep working in Chat without Colab. Start the notebook again and tap the new Open Kiln Train link.", "bad");
   } else if (res.status === 404) {
     if (res.data && res.data.ok === false) entry.missing = true;
     else globalMsg("The address " + API + " answered, but it is not a Kiln training server.", "bad");
@@ -3003,7 +3144,7 @@ function renderDetail(entry) {
     const parts = ["Finished."];
     if (job.result && job.result.summary) parts.push(job.result.summary + ".");
     if (job.result && Number.isFinite(job.result.final_loss)) parts.push("Final loss " + job.result.final_loss.toFixed(4) + ".");
-    parts.push("Download kiln_model.gguf under Files and open it in Chat with the GGUF file button.");
+    parts.push("Under Files, press \u201cSave to Chat\u201d next to kiln_model.gguf to keep it in Kiln and chat without Colab, or press Download.");
     text = parts.join(" ");
   } else if (state === "failed") {
     tone = "bad";
@@ -3086,7 +3227,15 @@ function renderDetail(entry) {
   const artifacts = job.artifacts || [];
   $("jb-d-artifacts-empty").hidden = artifacts.length > 0;
   for (const a of [...artifacts].sort((x, y) => (y.created || 0) - (x.created || 0))) {
-    artList.append(fileRow(a.name, fmtBytes(a.size) + " \u00b7 " + (fmtAgo(a.created) || ""), `/api/jobs/${id}/artifacts/${encodeURIComponent(a.name)}?token=${encodeURIComponent(entry.ownerToken)}`, a.name, entry.apiBase));
+    const artPath = `/api/jobs/${id}/artifacts/${encodeURIComponent(a.name)}?token=${encodeURIComponent(entry.ownerToken)}`;
+    // "Save to Chat": opens the chat page with ?keep=<file url>, which copies
+    // the model into Kiln's own storage so it keeps working after Colab stops.
+    // The relative index.html link also works from a Colab-served page: the
+    // studio redirects /index.html (query included) to the public site.
+    const keepUrl = a.name === "kiln_model.gguf"
+      ? "index.html?keep=" + encodeURIComponent(((entry.apiBase && entry.apiBase !== API) ? entry.apiBase : "") + artPath) + "&name=" + encodeURIComponent(modelLabel(entry.model || (job.config && job.config.base_model)) || "My model")
+      : null;
+    artList.append(fileRow(a.name, fmtBytes(a.size) + " \u00b7 " + (fmtAgo(a.created) || ""), artPath, a.name, entry.apiBase, keepUrl));
   }
   const ckList = $("jb-d-checkpoints");
   ckList.textContent = "";
@@ -3132,12 +3281,15 @@ function renderDetail(entry) {
   $("jb-d-logmeta").textContent = (job.log_chunks || 0) + " chunk" + ((job.log_chunks || 0) === 1 ? "" : "s");
 }
 
-function fileRow(name, meta, url, downloadName, base) {
+function fileRow(name, meta, url, downloadName, base, keepUrl) {
   const full = (base && base !== API ? base : "") + url;
+  const actions = el("span", { class: "jb-file-actions" });
+  if (keepUrl) actions.append(el("a", { class: "jb-file-link jb-file-keep", href: keepUrl }, "Save to Chat"));
   const link = el("a", { class: "jb-file-link", href: full, download: downloadName, rel: "noopener" }, "Download");
+  actions.append(link);
   return el("li", {},
     el("span", { class: "jb-file-name" }, el("span", {}, name, el("span", { class: "jb-file-meta", text: meta }))),
-    link
+    actions
   );
 }
 
@@ -3217,7 +3369,7 @@ function runnerBlock(entry, job) {
     `os.environ['KILN_RUNNER_TOKEN'] = ${JSON.stringify(entry.runnerToken || "")}`,
     "# Settings chosen on the Kiln Train page",
     `BASE_MODEL = ${JSON.stringify(cfg.base_model)}`,
-    `DATA = ${JSON.stringify(cfg.data_source === "upload" ? "Upload my CSV / JSON file" : "Bundled 6-row sample")}`,
+    `DATA = ${JSON.stringify(cfg.data_source === "upload" ? "Upload my CSV / JSON file" : "Bundled 24-row sample")}`,
     `TEST_PROMPT = ${JSON.stringify(cfg.test_prompt)}`,
     `EPOCHS = ${Number(cfg.epochs)}`,
     `LORA_R = ${Number(cfg.lora_r)}`,
