@@ -1004,6 +1004,16 @@ table.data { width: 100%; min-width: 620px; border-collapse: collapse; font-size
 .tr-file-btn:has(+ .tr-file-input:focus-visible) { outline: 2px solid var(--t-mint-2); outline-offset: 2px; }
 .tr-cfg-note[data-tone="ok"] { color: var(--t-mint-2); }
 .tr-cfg-note[data-tone="bad"] { color: hsl(345 90% 84%); }
+
+/* Dataset: upload-your-own-file row (sits above the paste box) */
+.tr-upload-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; position: relative; }
+.tr-upload-btn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; min-height: 38px; border-style: dashed; }
+.tr-upload-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tr-upload-row .tr-file-input:focus-visible + .jb-hint { outline: 2px solid var(--t-mint-2); outline-offset: 2px; border-radius: 4px; }
+.tr-upload-row .jb-hint { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.jb-hint[data-tone="ok"] { color: var(--t-mint-2); }
+.jb-hint[data-tone="warn"] { color: hsl(36 95% 80%); }
+.jb-hint[data-tone="bad"] { color: hsl(345 90% 84%); }
 .tr-card {
   display: grid; gap: 14px; align-content: start; min-width: 0;
   padding: clamp(14px, 1.8vw, 18px); border-radius: 16px;
@@ -1302,7 +1312,34 @@ select.jb-input {
   .jb-actions { width: 100%; }
   .jb-pct { font-size: 1.3rem; }
   .jb-detail .jb-card { padding: 13px; }
+  .tr-chat-form { flex-direction: column; align-items: stretch; }
+  .tr-chat-form .btn { min-height: 44px; justify-content: center; }
 }
+
+/* ---------- Chat with your model (Current Run, completed Kiln Studio runs) ---------- */
+.tr-chat { border-color: hsl(162 62% 52% / .3); }
+.tr-chat[hidden] { display: none; }
+.tr-chat-log {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 10px; max-height: 320px; overflow-y: auto; overscroll-behavior: contain;
+}
+.tr-chat-empty { font-size: .84rem; line-height: 1.55; color: var(--t-ink-3); }
+.tr-chat-msg { display: grid; gap: 3px; justify-items: start; max-width: 92%; }
+.tr-chat-user { justify-self: end; justify-items: end; }
+.tr-chat-who { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--t-ink-3); padding: 0 4px; }
+.tr-chat-text {
+  display: block; padding: 9px 12px; border-radius: 13px; border: 1px solid var(--t-line-2);
+  background: #131816; color: var(--t-ink); font-size: .9rem; line-height: 1.55;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.tr-chat-user .tr-chat-text { border-color: hsl(162 62% 52% / .34); background: hsl(162 40% 30% / .18); }
+.tr-chat-wait .tr-chat-text { color: var(--t-ink-3); font-style: italic; }
+.tr-chat-error .tr-chat-text { border-color: hsl(345 85% 66% / .4); background: hsl(345 85% 58% / .1); color: hsl(345 95% 88%); }
+.tr-chat-error .tr-chat-who { color: hsl(345 90% 80%); }
+.tr-chat-form { display: flex; align-items: flex-end; gap: 10px; }
+.tr-chat-input { flex: 1 1 auto; min-width: 0; resize: vertical; min-height: 52px; max-height: 160px; font-size: 16px; line-height: 1.45; }
+.tr-chat-form .btn { flex: 0 0 auto; min-height: 44px; padding-inline: 18px; }
+.tr-chat-form .btn:disabled { opacity: .5; }
 </style>
 </head>
 <body>
@@ -1450,8 +1487,13 @@ select.jb-input {
                     <label class="jb-seg-opt"><input type="radio" name="data_source" value="upload"><span>My own CSV / JSON</span></label>
                   </div>
                   <p class="jb-hint only-bundled">Six sample rows &mdash; perfect for a first test run. No file needed.</p>
-                  <p class="jb-hint only-upload">Paste CSV (with a header row like <code>question,answer</code>) or JSON chat examples here &mdash; they go straight to your Colab session. <a href="docs.html#datasets">Accepted formats</a>.</p>
-                  <textarea class="jb-input tr-data-text only-upload" id="jb-data-text" rows="5" spellcheck="false" autocomplete="off" aria-label="Training examples" placeholder="question,answer&#10;&quot;What is Kiln?&quot;,&quot;A private AI workspace.&quot;"></textarea>
+                  <p class="jb-hint only-upload">Upload a file or paste CSV (with a header row like <code>question,answer</code>) or JSON chat examples &mdash; up to <strong>2 MB</strong> per run. They go straight to your Colab session. <a href="docs.html#datasets">Accepted formats</a>.</p>
+                  <div class="tr-upload-row only-upload">
+                    <label class="btn btn-small tr-upload-btn" for="jb-data-file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>Upload a file</label>
+                    <input class="tr-file-input" id="jb-data-file" type="file" accept=".csv,.json,.jsonl,.ndjson,.tsv,.txt,text/csv,text/plain,application/json">
+                    <span class="jb-hint" id="jb-data-file-note" role="status">CSV, JSON, JSONL or plain text</span>
+                  </div>
+                  <textarea class="jb-input tr-data-text only-upload" id="jb-data-text" rows="5" spellcheck="false" autocomplete="off" aria-label="Training examples" placeholder="&hellip;or paste them here:&#10;question,answer&#10;&quot;What is Kiln?&quot;,&quot;A private AI workspace.&quot;"></textarea>
                 </article>
 
                 <!-- Parameters -->
@@ -1471,8 +1513,8 @@ select.jb-input {
                   <div class="jb-form-grid tr-params">
                     <div class="jb-field">
                       <div class="jb-field-top"><label for="jb-epochs">Epochs</label><output id="jb-epochs-out" for="jb-epochs">2</output></div>
-                      <input class="jb-range" id="jb-epochs" type="range" min="1" max="4" step="1" value="2">
-                      <p class="jb-hint">How many times the model reads your examples. Two or three is plenty for a small file.</p>
+                      <input class="jb-range" id="jb-epochs" type="range" min="1" max="10" step="1" value="2">
+                      <p class="jb-hint">How many times the model reads your examples. Two or three is plenty for a small file; up to 10 for a bigger one (it takes that many times longer).</p>
                     </div>
                     <div class="jb-field">
                       <label for="jb-lr">Learning rate</label>
@@ -1621,6 +1663,19 @@ select.jb-input {
               </header>
               <p class="jb-msg" id="jb-d-msg" role="status" hidden></p>
               <div class="jb-callout" id="jb-d-result" hidden></div>
+
+              <section class="jb-card tr-card tr-chat" id="jb-chat-card" hidden aria-labelledby="jb-chat-title">
+                <div class="jb-block-head">
+                  <h4 id="jb-chat-title">Chat with your model</h4>
+                  <span class="jb-phase">right here &middot; no download</span>
+                </div>
+                <p class="jb-hint" id="jb-chat-note">Ask the model you just trained. It runs in your Colab session; the first reply takes a few seconds while the model loads.</p>
+                <ol class="tr-chat-log" id="jb-chat-log" aria-live="polite"></ol>
+                <form class="tr-chat-form" id="jb-chat-form" autocomplete="off">
+                  <textarea class="jb-input tr-chat-input" id="jb-chat-input" rows="2" maxlength="1000" placeholder="Type a message&hellip;" aria-label="Message to your model"></textarea>
+                  <button class="btn btn-small btn-ember" id="jb-chat-send" type="submit">Send</button>
+                </form>
+              </section>
 
               <section class="jb-card tr-card" aria-labelledby="jb-prog-title">
                 <div class="jb-block-head">
@@ -1940,7 +1995,7 @@ const KEY_STORE = "kiln.jobs.key.v1";
 const POLL_MS = 4000;
 // Built-in training server. It is the published address of this same Kiln site;
 // edit this one line if the project is published under a different link.
-const DEFAULT_SERVER = "https://i-want-a-web-app-about-thisyou-will-aster.freecode.page";
+const DEFAULT_SERVER = "https://aaronpang496.github.io/Kiln";
 
 function normalizeServer(value) {
   let s = String(value || "").trim();
@@ -2000,7 +2055,20 @@ const MODELS = ["Qwen/Qwen2.5-0.5B-Instruct", "HuggingFaceTB/SmolLM2-360M-Instru
 const MODEL_LABELS = {
   "Qwen/Qwen2.5-0.5B-Instruct": "Qwen2.5 0.5B",
   "HuggingFaceTB/SmolLM2-360M-Instruct": "SmolLM2 360M",
+  // Labels for the bigger models Kiln Studio offers (the full list comes from /api/health).
+  "Qwen/Qwen2.5-1.5B-Instruct": "Qwen2.5 1.5B",
+  "HuggingFaceTB/SmolLM2-1.7B-Instruct": "SmolLM2 1.7B",
+  "Qwen/Qwen2.5-3B-Instruct": "Qwen2.5 3B",
+  "Qwen/Qwen2.5-Coder-0.5B-Instruct": "Qwen2.5 Coder 0.5B",
+  "Qwen/Qwen2.5-Coder-1.5B-Instruct": "Qwen2.5 Coder 1.5B",
+  "Qwen/Qwen2.5-Coder-3B-Instruct": "Qwen2.5 Coder 3B",
+  "Qwen/Qwen3-0.6B": "Qwen3 0.6B",
+  "Qwen/Qwen3-1.7B": "Qwen3 1.7B",
+  "Qwen/Qwen3-4B": "Qwen3 4B",
+  "microsoft/Phi-3.5-mini-instruct": "Phi-3.5 mini 3.8B",
 };
+// Biggest training text accepted from the Dataset box / uploaded file (same limit as Kiln Studio).
+const DATA_MAX_CHARS = 2000000;
 // Bigger models offered by Kiln Studio in Colab (from its /api/health `models` list).
 let EXTRA_MODELS = [];
 const allModels = () => MODELS.concat(EXTRA_MODELS.map((m) => m.id));
@@ -2157,6 +2225,15 @@ function presetModel(p) {
 function countExamples(text) {
   const raw = String(text || "").trim();
   if (!raw) return 0;
+  if (raw.length > 200000) {
+    // Very long text (up to 2 MB): skip JSON.parse here, it would make a phone
+    // lag on every keystroke. Count the usual shapes quickly instead.
+    if (/^[\[{]/.test(raw)) {
+      const hits = raw.match(/"(?:messages|question|instruction|prompt|input)"\s*:/g);
+      return hits && hits.length ? hits.length : 1;
+    }
+    return Math.max(0, raw.split(/\r?\n/).filter((l) => l.trim()).length - 1);
+  }
   if (/^[\[{]/.test(raw)) {
     try {
       const j = JSON.parse(raw);
@@ -2471,8 +2548,8 @@ function applyConfig(cfg) {
   setRadio("param_mode", "simple");
   $("jb-prompt").value = String(c.test_prompt || CFG_DEFAULTS.test_prompt).slice(0, 200);
   $("jb-title").value = String(c.title || "").slice(0, 60);
-  $("jb-data-text").value = String(c.data_text || "").slice(0, 200000);
-  $("jb-epochs").value = String(Math.min(4, Math.max(1, Math.round(Number(c.epochs) || 2))));
+  $("jb-data-text").value = String(c.data_text || "").slice(0, DATA_MAX_CHARS);
+  $("jb-epochs").value = String(Math.min(10, Math.max(1, Math.round(Number(c.epochs) || 2))));
   $("jb-maxlen").value = String(Math.min(1024, Math.max(128, Math.round((Number(c.max_len) || 512) / 128) * 128)));
   setRadio("lora_r", [8, 16, 32].includes(Number(c.lora_r)) ? Number(c.lora_r) : 16);
   $("jb-lr").value = [0.0001, 0.0002, 0.0005].includes(Number(c.learning_rate)) ? String(Number(c.learning_rate)) : "0.0002";
@@ -2492,7 +2569,7 @@ function readConfig() {
     data_source: data && data.value === "upload" ? "upload" : "bundled",
     data_text: data && data.value === "upload" ? ($("jb-data-text")?.value || "") : "",
     test_prompt: prompt || CFG_DEFAULTS.test_prompt,
-    epochs: Math.round(clamp("jb-epochs", 1, 4, 2)),
+    epochs: Math.round(clamp("jb-epochs", 1, 10, 2)),
     max_len: Math.round(clamp("jb-maxlen", 128, 1024, 512) / 128) * 128,
     lora_r: rank && [8, 16, 32].includes(Number(rank.value)) ? Number(rank.value) : 16,
     learning_rate: [0.0001, 0.0002, 0.0005].includes(Number($("jb-lr").value)) ? Number($("jb-lr").value) : 0.0002,
@@ -2621,9 +2698,37 @@ $("jb-settings-file").addEventListener("change", async (event) => {
     : `Loaded ${name} from ${file.name}. Press Start training when ready.`, modelMissing ? "" : "ok");
 });
 
+/* Training data file: CSV / JSON / JSONL / text goes into the paste box (and the
+   server gets it the same way as pasted text). Nothing is uploaded from here. */
+$("jb-data-file").addEventListener("change", async (event) => {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  const note = $("jb-data-file-note");
+  const say = (text, tone) => { if (note) { note.textContent = text; if (tone) note.dataset.tone = tone; else delete note.dataset.tone; } };
+  if (!file) return;
+  if (!/\.(csv|json|jsonl|ndjson|tsv|txt)$/i.test(file.name) && !/^text\/|json/.test(file.type || "")) {
+    say(`${file.name} does not look like CSV, JSON or text. Pick a .csv, .json, .jsonl or .txt file.`, "bad");
+    input.value = "";
+    return;
+  }
+  say(`Reading ${file.name}\u2026`, "");
+  let text = "";
+  try { text = await file.text(); } catch { text = ""; }
+  input.value = "";
+  if (!text.trim()) { say(`Could not read ${file.name}, or the file is empty.`, "bad"); return; }
+  const clipped = text.length > DATA_MAX_CHARS;
+  if (clipped) text = text.slice(0, DATA_MAX_CHARS);
+  $("jb-data-text").value = text;
+  setRadio("data_source", "upload");
+  const rows = countExamples(text);
+  say(`${file.name}: ${rows} example${rows === 1 ? "" : "s"} loaded${clipped ? " (cut to the first 2 MB \u2014 the limit per run)" : ""}.`, clipped ? "warn" : "ok");
+  if (activePreset) { activePreset = ""; renderPresetState(); }
+  syncForm();
+});
+
 // Any manual edit clears the highlighted example (the form no longer matches it exactly).
 function onFormEdit(event) {
-  if (event && event.target && event.target.id === "jb-settings-file") return;
+  if (event && event.target && (event.target.id === "jb-settings-file" || event.target.id === "jb-data-file")) return;
   if (activePreset) { activePreset = ""; renderPresetState(); }
   syncForm();
 }
@@ -2819,6 +2924,10 @@ $("jb-refresh").addEventListener("click", async () => {
   await refreshAll(true);
   $("jb-refresh").disabled = false;
 });
+$("jb-chat-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  sendChat();
+});
 
 /* -------------------------------------------------------------------- detail */
 function stateLabel(job) {
@@ -2856,6 +2965,7 @@ function renderDetail(entry) {
       : entry.forbidden
         ? "This browser's token for the run was not accepted by the server."
         : "Loading the run from the server\u2026";
+    $("jb-chat-card").hidden = true;
     return;
   }
 
@@ -2959,6 +3069,9 @@ function renderDetail(entry) {
 
   renderChart(job.metrics || []);
 
+  /* chat with the trained model (Kiln Studio in Colab only, once the run is complete) */
+  renderChat(entry, job, studioJob);
+
   /* files */
   const artEmpty = $("jb-d-artifacts-empty");
   if (artEmpty) artEmpty.textContent = studioJob
@@ -3026,6 +3139,71 @@ function fileRow(name, meta, url, downloadName, base) {
     el("span", { class: "jb-file-name" }, el("span", {}, name, el("span", { class: "jb-file-meta", text: meta }))),
     link
   );
+}
+
+/* --------------------------------------------------- chat with your model */
+// Shown only for a completed Kiln Studio (Colab) run that this page is actually
+// connected to: the model stays in the Colab session, so nothing is downloaded.
+function renderChat(entry, job, studioJob) {
+  const card = $("jb-chat-card");
+  if (!card) return;
+  const show = !!(studioJob && job && stateOf(entry) === "completed" && serverRuntime === "colab");
+  card.hidden = !show;
+  if (!show) return;
+  const modelName = modelLabel(entry.model || (job.config && job.config.base_model)) || "your model";
+  $("jb-chat-title").textContent = "Chat with " + modelName;
+  const log = $("jb-chat-log");
+  const msgs = Array.isArray(entry.chat) ? entry.chat : [];
+  log.textContent = "";
+  for (const m of msgs) {
+    const who = m.role === "user" ? "You" : m.role === "error" ? "Could not answer" : modelName;
+    log.append(el("li", { class: "tr-chat-msg tr-chat-" + (m.role === "user" ? "user" : m.role === "error" ? "error" : "model") },
+      el("span", { class: "tr-chat-who", text: who }),
+      el("span", { class: "tr-chat-text", text: m.text })));
+  }
+  if (entry.chatBusy) {
+    log.append(el("li", { class: "tr-chat-msg tr-chat-model tr-chat-wait" },
+      el("span", { class: "tr-chat-who", text: modelName }),
+      el("span", { class: "tr-chat-text", text: "Thinking\u2026 (the first reply can take a few seconds while the model loads)" })));
+  }
+  if (!msgs.length && !entry.chatBusy) {
+    const hint = job.config && job.config.test_prompt ? job.config.test_prompt : "What is Kiln?";
+    log.append(el("li", { class: "tr-chat-empty", text: "No messages yet. Try asking something from your training data, or \u201c" + hint + "\u201d." }));
+  }
+  const send = $("jb-chat-send");
+  if (send) send.disabled = !!entry.chatBusy;
+  const input = $("jb-chat-input");
+  if (input) input.disabled = false;
+  const count = msgs.length + (entry.chatBusy ? 1 : 0);
+  if (entry.chatShown !== count) { entry.chatShown = count; log.scrollTop = log.scrollHeight; }
+}
+async function sendChat() {
+  const entry = entryFor(selectedId);
+  const job = entry && entry.cache;
+  if (!entry || !job || entry.chatBusy) return;
+  const input = $("jb-chat-input");
+  const message = String(input.value || "").replace(/\s+/g, " ").trim().slice(0, 1000);
+  if (!message) { input.focus(); return; }
+  input.value = "";
+  if (!Array.isArray(entry.chat)) entry.chat = [];
+  entry.chat.push({ role: "user", text: message });
+  if (entry.chat.length > 30) entry.chat = entry.chat.slice(-30);
+  entry.chatBusy = true;
+  entry.chatShown = -1;
+  renderAll();
+  const base = entry.apiBase || API;
+  const res = await api("POST", `/api/jobs/${entry.id}/chat?token=${encodeURIComponent(entry.ownerToken)}`, undefined, { message }, base);
+  entry.chatBusy = false;
+  if (res.status === 200 && res.data && res.data.ok) {
+    entry.chat.push({ role: "model", text: String(res.data.answer || "") });
+  } else {
+    entry.chat.push({ role: "error", text: res.network
+      ? "Could not reach your Colab session. Check that it is still running, then try again."
+      : ((res.data && res.data.error) || ("Could not chat with the model (HTTP " + res.status + ").")) });
+  }
+  saveJobs();
+  const shown = entryFor(selectedId);
+  if (shown) renderAll();
 }
 
 function runnerBlock(entry, job) {
