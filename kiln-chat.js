@@ -1,7 +1,7 @@
 /*! Kiln chat script - single-file bundle for index.html.
  *  Sections: site.config.js, models.js, chat.js.
  *  The wllama engine is the vendored pair index.js + wllama.wasm next to this file. */
-import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261227i";
+import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261228e";
 
 /* ============================================================
    site.config.js
@@ -51,6 +51,8 @@ const pagesBase = (
 //  2. the repo keeps the public/ folder and the bundled Pages workflow deploys it
 // page.js asks GitHub which one exists before building the Colab link.
 const notebookPaths = [
+  "kiln_studio.ipynb",
+  "public/kiln_studio.ipynb",
   "kiln_finetune.ipynb",
   "public/kiln_finetune.ipynb",
 ];
@@ -65,7 +67,7 @@ const cloud = {
   // and its address is known; otherwise the button can only open Colab's home.
   colabUrl: repoReady ? colabUrlFor(notebookPaths[0]) : "https://colab.research.google.com/",
   kaggleUrl: "https://www.kaggle.com/code/new",
-  notebookDownload: "kiln_finetune.ipynb",
+  notebookDownload: "kiln_studio.ipynb",
   githubUrl: repoReady ? `https://github.com/${repo}` : "",
   colabOneClick: repoReady,
   repo,
@@ -82,31 +84,11 @@ const cloud = {
 // the real file sizes on Hugging Face (checked at build time) so progress and
 // storage numbers match what is downloaded.
 
+// Only small, phone-safe models live here. Every file is under 500 MB and
+// opens comfortably on a phone or a 4 GB laptop, so a non-coder can pick any
+// of them without worrying about crashes. Bigger models (GGUF files) can still
+// be opened by hand with the GGUF file button, with a memory warning in docs.
 const MODELS = [
-  {
-    id: "smollm2-135m",
-    name: "SmolLM2 135M",
-    family: "SmolLM2-135M-Instruct",
-    params: "135M",
-    bytes: 105454432,
-    repo: "bartowski/SmolLM2-135M-Instruct-GGUF",
-    file: "SmolLM2-135M-Instruct-Q4_K_M.gguf",
-    tag: "Smallest",
-    needs: "about 0.5 GB free memory",
-    blurb: "The tiniest download — fine for testing that chat works, but too small for real conversations: it often drifts off-topic. Pick SmolLM2 360M or Qwen2.5 0.5B for everyday chats.",
-  },
-  {
-    id: "smollm2-360m",
-    name: "SmolLM2 360M",
-    family: "SmolLM2-360M-Instruct",
-    params: "360M",
-    bytes: 270590880,
-    repo: "bartowski/SmolLM2-360M-Instruct-GGUF",
-    file: "SmolLM2-360M-Instruct-Q4_K_M.gguf",
-    tag: "Lightest",
-    needs: "about 1 GB free memory",
-    blurb: "A small download that writes mostly sensible sentences. A good pick for older laptops and phones.",
-  },
   {
     id: "qwen2.5-0.5b",
     name: "Qwen2.5 0.5B",
@@ -120,72 +102,63 @@ const MODELS = [
     blurb: "Fast and capable for its size. The best first model for drafts, summaries and everyday questions.",
   },
   {
-    id: "gemma-3-1b",
-    name: "Gemma 3 1B",
-    family: "Gemma 3 1B Instruct (Google)",
-    params: "1B",
-    bytes: 806058496,
-    repo: "bartowski/google_gemma-3-1b-it-GGUF",
-    file: "google_gemma-3-1b-it-Q4_K_M.gguf",
-    tag: "Google",
-    needs: "about 2 GB free memory",
-    blurb: "Google's compact assistant. Clear, friendly answers and good at explaining things simply.",
-  },
-  {
-    id: "llama-3.2-1b",
-    name: "Llama 3.2 1B",
-    family: "Llama-3.2-1B-Instruct",
-    params: "1B",
-    bytes: 807694464,
-    repo: "bartowski/Llama-3.2-1B-Instruct-GGUF",
-    file: "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
-    tag: "Well rounded",
-    needs: "about 2 GB free memory",
-    blurb: "Friendly tone and noticeably better writing than the smallest models. A good everyday pick.",
-  },
-  {
-    id: "qwen2.5-1.5b",
-    name: "Qwen2.5 1.5B",
-    family: "Qwen2.5-1.5B-Instruct",
-    params: "1.5B",
-    bytes: 1117320736,
-    repo: "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
-    file: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-    tag: "Best value",
-    needs: "about 3 GB free memory",
-    blurb: "Strong reasoning and writing for its size. The sweet spot if your computer has a little room to spare.",
-  },
-  {
-    id: "llama-3.2-3b",
-    name: "Llama 3.2 3B",
-    family: "Llama-3.2-3B-Instruct",
-    params: "3B",
-    bytes: 2019377696,
-    repo: "bartowski/Llama-3.2-3B-Instruct-GGUF",
-    file: "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-    tag: "Bigger",
-    needs: "about 4.5 GB free memory",
-    blurb: "More nuance in writing and reasoning, with slower replies and a warmer computer.",
-  },
-  {
-    id: "qwen2.5-3b",
-    name: "Qwen2.5 3B",
-    family: "Qwen2.5-3B-Instruct",
-    params: "3B",
-    bytes: 1929903264,
-    repo: "bartowski/Qwen2.5-3B-Instruct-GGUF",
-    file: "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+    id: "qwen3-0.6b",
+    name: "Qwen3 0.6B",
+    family: "Qwen3-0.6B",
+    params: "0.6B",
+    bytes: 396705472,
+    repo: "unsloth/Qwen3-0.6B-GGUF",
+    file: "Qwen3-0.6B-Q4_K_M.gguf",
     tag: "Smartest",
-    needs: "about 4 GB free memory",
-    blurb: "The strongest general answers in the list, for desktops with memory to spare.",
+    needs: "about 1.5 GB free memory",
+    blurb: "The newest model here and the strongest of the small ones. Fast, direct answers and still comfortable on a phone.",
+    // Qwen3 models "think" before answering unless the chat template is told
+    // not to. Thinking would spend the whole reply budget on hidden notes, so
+    // ask for the direct answer instead (supported by Qwen3's template).
+    chatArgs: { enable_thinking: false },
+  },
+  {
+    id: "smollm2-360m",
+    name: "SmolLM2 360M",
+    family: "SmolLM2-360M-Instruct",
+    params: "360M",
+    bytes: 270590880,
+    repo: "bartowski/SmolLM2-360M-Instruct-GGUF",
+    file: "SmolLM2-360M-Instruct-Q4_K_M.gguf",
+    tag: "Light",
+    needs: "about 1 GB free memory",
+    blurb: "A small download that writes mostly sensible sentences. A good pick for older laptops and phones.",
+  },
+  {
+    id: "gemma-3-270m",
+    name: "Gemma 3 270M",
+    family: "Gemma 3 270M Instruct (Google)",
+    params: "270M",
+    bytes: 253115168,
+    repo: "bartowski/google_gemma-3-270m-it-GGUF",
+    file: "google_gemma-3-270m-it-Q4_K_M.gguf",
+    tag: "Tiny",
+    needs: "about 1 GB free memory",
+    blurb: "Google's smallest chat model. Very light on memory and storage; best for short, simple answers.",
+  },
+  {
+    id: "smollm2-135m",
+    name: "SmolLM2 135M",
+    family: "SmolLM2-135M-Instruct",
+    params: "135M",
+    bytes: 105454432,
+    repo: "bartowski/SmolLM2-135M-Instruct-GGUF",
+    file: "SmolLM2-135M-Instruct-Q4_K_M.gguf",
+    tag: "Smallest",
+    needs: "about 0.5 GB free memory",
+    blurb: "The tiniest download — fine for testing that chat works, but too small for real conversations: it often drifts off-topic. Pick Qwen2.5 0.5B or Qwen3 0.6B for everyday chats.",
   },
 ];
 
 // How the chat list is grouped in the model sheet (smallest first).
 const MODEL_GROUPS = [
-  { id: "light", label: "Light & quick", hint: "Under 500 MB — kind to older laptops and slow connections", ids: ["qwen2.5-0.5b", "smollm2-360m", "smollm2-135m"] },
-  { id: "everyday", label: "Everyday", hint: "Around 1 GB — the sweet spot for most desktops", ids: ["gemma-3-1b", "llama-3.2-1b", "qwen2.5-1.5b"] },
-  { id: "capable", label: "More capable", hint: "About 2 GB — slower, and needs 4 GB or more free memory", ids: ["llama-3.2-3b", "qwen2.5-3b"] },
+  { id: "picks", label: "Best picks", hint: "Under 500 MB — all safe on phones and 4 GB laptops", ids: ["qwen2.5-0.5b", "qwen3-0.6b", "smollm2-360m"] },
+  { id: "tiny", label: "Tiny & fastest", hint: "Smallest downloads and lightest on memory", ids: ["gemma-3-270m", "smollm2-135m"] },
 ];
 
 function modelUrl(model) {
@@ -198,8 +171,10 @@ function modelById(id) {
 
 function formatSize(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  // Decimal units, matching the sizes on Hugging Face and in the docs table
+  // (491 MB, not 469 MiB, for the 491,400,032-byte Qwen2.5 0.5B file).
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
-  return `${Math.round(bytes / 1048576)} MB`;
+  return `${Math.round(bytes / 1e6)} MB`;
 }
 
 // Suggestion chips on the empty chat screen. `icon` picks a small glyph and
@@ -431,7 +406,7 @@ function confirmHeavy(model) {
   return confirm(
     `${model.name} is ${formatSize(model.bytes)} and needs ${model.needs}. ` +
     "This device may not have enough free memory to open it, and the tab can close itself without warning.\n\n" +
-    "SmolLM2 360M or Qwen2.5 0.5B are much safer choices. Press OK to try anyway."
+    "Qwen2.5 0.5B, Qwen3 0.6B or SmolLM2 360M are much safer choices. Press OK to try anyway."
   );
 }
 
@@ -824,7 +799,14 @@ async function generate(chat) {
     if (!m.content || m.error) continue;
     const text = String(m.content);
     if (used + text.length > limits.history && history.length) break;
-    history.unshift({ role: m.role, content: text });
+    // Templates such as Gemma's require user/assistant turns to alternate.
+    // Skipping a failed reply above can leave two turns with the same role in
+    // a row, so fold them into one message instead of sending an invalid chat.
+    if (history.length && history[0].role === m.role) {
+      history[0] = { role: m.role, content: `${text}\n\n${history[0].content}` };
+    } else {
+      history.unshift({ role: m.role, content: text });
+    }
     used += text.length;
   }
   const sampling = samplingFor(modelBytes(engine));
@@ -838,6 +820,10 @@ async function generate(chat) {
     repeat_penalty: sampling.repeat_penalty,
     abortSignal: controller.signal,
   };
+  // Model-specific chat-template switches (e.g. Qwen3's enable_thinking).
+  // Only local catalog models carry them; an uploaded GGUF uses its defaults.
+  const catalogModel = engine?.modelId ? modelById(engine.modelId) : null;
+  if (catalogModel?.chatArgs) params.chat_template_kwargs = { ...catalogModel.chatArgs };
 
   // A redraw can replace the pending bubble while the model is thinking, so
   // look the bubble up again whenever the reference we kept is off the page.
@@ -1547,8 +1533,8 @@ async function boot() {
   if (bootWarn) bootWarn.hidden = true;
   renderPrompts();
   renderAll();
-  if (repoReady) $("#colab-meta").textContent = "Colab + Kaggle";
-  else $("#colab-meta").textContent = "Colab";
+  if (repoReady) $("#colab-meta").textContent = "Colab GPU";
+  else $("#colab-meta").textContent = "Free GPU";
 
   await refreshInstalled();
   renderAll();
