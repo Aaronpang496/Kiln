@@ -4,11 +4,11 @@
 
 **A 100% browser-native, zero-server AI toaster oven for running safe, bite-sized-yet-genius local models 🛡️ and fine-tuning your own digital gremlin on Google Colab's free GPUs 🏋️‍♂️**—shamelessly inspired by **Unsloth** 🦥, powered by WebGPU/Wasm, built on an iPad in Hong Kong, and held together by iced lemon tea 🍋🧊, Secondary 1 sleep deprivation, and a **\$0.00** server budget 💸🔥.
 
-👉 **Bake your own AI before Google Chrome devours your last 3 MB of RAM like a Victorian orphan:** [aaronpang496.github.io/Kiln/](https://github.io)  
+👉 **Bake your own AI before Google Chrome devours your last 3 MB of RAM like a Victorian orphan:** [aaronpang496.github.io/Kiln/](https://aaronpang496.github.io/Kiln/cloud.html)  
 
-🏋️ **Borrow Google's free GPU to train your custom model right now:** [Launch Kiln Studio on Google Colab](https://google.com) [![Open In Colab](https://google.com)](https://google.com)
+🏋️ **Borrow Google's free GPU to train your custom model right now:** [Launch Kiln Studio on Google Colab](https://colab.research.google.com/github/aaronpang496/Kiln/blob/main/kiln_studio.ipynb)
 
-🔮 **Soon fusing into the Prisma AI mothership:** [aaronpang496.github.io/Prisma/](https://github.io)
+🔮 **Soon fusing into the Prisma AI mothership:** [aaronpang496.github.io/Prisma/](https://aaronpang496.github.io/Prisma/)
 
 > *(Yes, I am a Form 1 student coding an entire AI ecosystem on an iPad and iPhone because desks are overrated and AWS wants a credit card I legally cannot own yet 💳🚫. No, you do not need an RTX 5090 that costs more than a 3-room flat. Yes, we are legally borrowing Google's free electricity to train your model—and yes, this entire engine is about to merge straight into **Prisma AI** like Dragon Ball Z characters 🔮🤝🔥!)*
 
