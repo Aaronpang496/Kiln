@@ -1,12 +1,14 @@
 # 🔥 Kiln
 
-<a href="https://lounge.ai/@aaronpang496"><img src="https://lounge.ai/api/badge/aaronpang496" alt="Aaron Pang on AI Lounge" height="28"></a>
+<a href="https://lounge.ai"><img src="https://lounge.ai" alt="Aaron Pang on AI Lounge" height="28"></a>
 
 **A 100% browser-native, zero-server AI toaster oven for running safe, bite-sized-yet-genius local models 🛡️ and fine-tuning your own digital gremlin on Google Colab's free GPUs 🏋️‍♂️**—shamelessly inspired by **Unsloth** 🦥, powered by WebGPU/Wasm, built on an iPad in Hong Kong, and held together by iced lemon tea 🍋🧊, Secondary 1 sleep deprivation, and a **\$0.00** server budget 💸🔥.
 
-👉 **Bake your own AI before Google Chrome devours your last 3 MB of RAM like a Victorian orphan:** [aaronpang496.github.io/Kiln/](https://aaronpang496.github.io/Kiln/index.html)  
+👉 **Bake your own AI before Google Chrome devours your last 3 MB of RAM like a Victorian orphan:** [aaronpang496.github.io/Kiln/](https://github.io)  
 
-🔮 **Soon fusing into the Prisma AI mothership:** [aaronpang496.github.io/Prisma/](https://aaronpang496.github.io/Prisma/)
+🏋️ **Borrow Google's free GPU to train your custom model right now:** [Launch Kiln Studio on Google Colab](https://google.com) [![Open In Colab](https://google.com)](https://google.com)
+
+🔮 **Soon fusing into the Prisma AI mothership:** [aaronpang496.github.io/Prisma/](https://github.io)
 
 > *(Yes, I am a Form 1 student coding an entire AI ecosystem on an iPad and iPhone because desks are overrated and AWS wants a credit card I legally cannot own yet 💳🚫. No, you do not need an RTX 5090 that costs more than a 3-room flat. Yes, we are legally borrowing Google's free electricity to train your model—and yes, this entire engine is about to merge straight into **Prisma AI** like Dragon Ball Z characters 🔮🤝🔥!)*
 
@@ -29,7 +31,7 @@ Most *"run AI locally!"* tutorials tell you to install 14 Python environments, c
 Kiln chooses peace (and functional eyebrows):
 
 1. **Safe, Right-Sized Local Models 🛡️:** Run compact, vetted models trapped inside a locked-down browser tab—small enough to fit on a normal student laptop or iPad without causing a thermal meltdown, smart enough to actually answer your questions without hallucinating that Abraham Lincoln invented Wi-Fi 🎩📡.
-2. **Unsloth-Style Free-GPU Fine-Tuning 🦥:** Inspired by **Unsloth**, Kiln hooks straight into **Google Colab** so you can train a custom model on Google's free GPUs, download your freshly baked `.gguf` file 🥖, and run it offline forever 📵.
+2. **Unsloth-Style Free-GPU Fine-Tuning 🦥:** Inspired by **Unsloth**, Kiln hooks straight into **[Kiln Studio on Google Colab](https://google.com)** so you can train a custom model on Google's free GPUs, download your freshly baked `.gguf` file 🥖, and run it offline forever 📵.
 
 ---
 
@@ -37,7 +39,7 @@ Kiln chooses peace (and functional eyebrows):
 
 ### 🏋️ 1. Kiln Studio — Free-GPU Training (Inspired by Unsloth)
 Why talk to a boring default chatbot with the personality of wet cardboard 📦😐 when you can train your own custom AI for **\$0.00**?
-* **One-Click Google Colab Escape Hatch 🚪:** Smash **Train a model** to teleport straight into **Kiln Studio** on Google Colab—shamelessly mooching off Google's free T4 GPUs while your own device sips iced tea in air-conditioned comfort 🥤❄️.
+* **One-Click Google Colab Escape Hatch 🚪:** Smash **Train a model** (or jump straight into **[Kiln Studio on Google Colab](https://google.com)**) to teleport into our ready-to-run notebook—shamelessly mooching off Google's free T4 GPUs while your own device sips iced tea in air-conditioned comfort 🥤❄️.
 * **Fast, Lightweight Fine-Tuning ⚡:** Inspired by Unsloth's *"make AI training fast, cheap, and accessible to normal humans who don't own a nuclear power plant"* energy—toss in your dataset, fine-tune at warp speed, and export a compact `.gguf` ready for the browser.
 * **Cook in the Cloud, Eat Offline 👨‍🍳:** Download your freshly baked model weights from Colab and drop them straight back into Kiln (or soon, **Prisma AI** 🔮!) to chat completely offline—even in airplane mode ✈️.
 
@@ -86,7 +88,7 @@ You shouldn't have to turn off Windows Defender and pray to the tech gods 🙏�
 | :--- | :--- |
 | 🎨 **Frontend** | Static web tech on GitHub Pages — zero backend, zero tracking, 100% iPad audacity 📱 |
 | 🛡️ **Safe Runtime** | Sandboxed in-browser LLM engine + local `.gguf` loader (zero `.exe` jump scares) |
-| 🦥 **Training Pipeline** | **Kiln Studio** on Google Colab free GPUs (Unsloth-inspired speedrun workflow) |
+| 🦥 **Training Pipeline** | **[Kiln Studio](https://google.com)** on Google Colab free GPUs (Unsloth-inspired speedrun workflow) |
 | 🔮 **Ecosystem** | Standalone AI toaster merging straight into **[Prisma AI](https://github.io)** |
 | 💾 **Local Storage** | Browser cache for offline models + one-click nuclear wipe buttons |
 
