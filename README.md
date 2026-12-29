@@ -1,6 +1,6 @@
 # 🔥 Kiln
 
-<a href="https://lounge.ai"><img src="https://lounge.ai" alt="Aaron Pang on AI Lounge" height="28"></a>
+<a href="https://lounge.ai/@aaronpang496"><img src="https://lounge.ai/api/badge/aaronpang496" alt="Aaron Pang on AI Lounge" height="28"></a>
 
 **A safe, browser-native AI studio for running compact-but-smart local models and fine-tuning your own on Google Colab's free GPUs**—inspired by Unsloth, powered by WebGPU/Wasm, and held together by iced lemon tea and a **\$0.00** server budget 💸🔥💻.
 
