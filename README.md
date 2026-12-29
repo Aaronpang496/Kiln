@@ -1,6 +1,6 @@
 # 🔥 Kiln
 
-<a href="https://lounge.ai"><img src="https://lounge.ai" alt="Aaron Pang on AI Lounge" height="28"></a>
+<a href="https://lounge.ai/@aaronpang496"><img src="https://lounge.ai/api/badge/aaronpang496" alt="Aaron Pang on AI Lounge" height="28"></a>
 
 **A 100% browser-native, zero-server AI toaster oven for running safe, bite-sized-yet-genius local models 🛡️ and fine-tuning your own digital gremlin on Google Colab's free GPUs 🏋️‍♂️**—shamelessly inspired by **Unsloth** 🦥, powered by WebGPU/Wasm, built on an iPad in Hong Kong, and held together by iced lemon tea 🍋🧊, Secondary 1 sleep deprivation, and a **\$0.00** server budget 💸🔥.
 
