@@ -838,6 +838,47 @@ table.data { width: 100%; min-width: 620px; border-collapse: collapse; font-size
 .tr-hero .lede strong { color: var(--ink); font-weight: 700; }
 .tr-hero-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .tr-main { padding-bottom: 8px; min-height: 60vh; }
+
+/* ---------- Step 1 banner (above the workspace): run the Colab notebook first ---------- */
+.tr-first {
+  display: flex; align-items: flex-start; gap: 14px;
+  margin: 0 0 14px; padding: 15px 18px;
+  border: 1px solid hsl(38 90% 62% / .4);
+  border-radius: 18px;
+  background: linear-gradient(180deg, hsl(38 85% 58% / .11), hsl(38 85% 58% / .03)), #14130f;
+  box-shadow: 0 18px 40px -30px hsl(38 90% 50% / .5);
+  color: #f2f5f3;
+}
+.tr-first[data-state="connected"] {
+  border-color: hsl(162 62% 52% / .42);
+  background: linear-gradient(180deg, hsl(162 70% 46% / .13), transparent), #0d1211;
+  box-shadow: 0 18px 40px -30px hsl(162 80% 45% / .55);
+}
+.tr-first-num {
+  flex: none; width: 30px; height: 30px; display: grid; place-items: center;
+  border-radius: 9px; font-weight: 800; font-size: .95rem; line-height: 1;
+  background: #ffb35c; color: #2a1a04;
+}
+.tr-first[data-state="connected"] .tr-first-num { background: #35d6a4; color: #04241b; }
+.tr-first-body { min-width: 0; }
+.tr-first h2 { margin: 2px 0 5px; font-family: var(--font-body); font-size: 1.04rem; font-weight: 700; letter-spacing: -.01em; color: #f2f5f3; }
+.tr-first p { margin: 0; max-width: 86ch; font-size: .9rem; line-height: 1.55; color: #c9d1cd; }
+.tr-first p strong { color: #f2f5f3; }
+.tr-first p code { font-size: .82rem; color: #f2f5f3; background: #0b0f0e; border: 1px solid #242b28; border-radius: 6px; padding: 1px 5px; }
+.tr-first-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 11px; }
+.tr-first-actions[hidden] { display: none; }
+.tr-first .btn {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px;
+  border: 1px solid #303834; border-radius: 10px; background: #1a1f1d;
+  color: #f2f5f3; font-size: .82rem; font-weight: 600; text-decoration: none;
+}
+.tr-first .btn:hover { background: #222926; color: #f2f5f3; }
+.tr-first .btn-ember { border-color: transparent; background: #35d6a4; color: #04241b; font-weight: 700; }
+.tr-first .btn-ember:hover { background: #78e6c4; color: #04241b; }
+@media (max-width: 560px) {
+  .tr-first { padding: 14px; gap: 11px; border-radius: 16px; }
+  .tr-first-actions .btn { flex: 1 1 100%; justify-content: center; }
+}
 .tr-footnote { margin-top: 18px; max-width: 84ch; font-size: .82rem; line-height: 1.6; color: var(--ink-3); }
 .tr-footnote code { font-size: .78rem; }
 
@@ -1304,6 +1345,20 @@ select.jb-input {
 
     <section class="tr-main" aria-label="Training workspace">
       <div class="wrap">
+        <!-- Step 1 banner: the page cannot train by itself; the Colab session does.
+             train.js updates it via updateFirstBanner() (waiting / colab / server). -->
+        <section class="tr-first" id="tr-first" data-state="waiting" aria-labelledby="tr-first-title">
+          <span class="tr-first-num" id="tr-first-num" aria-hidden="true">1</span>
+          <div class="tr-first-body">
+            <h2 id="tr-first-title">Before you train: run the Colab notebook</h2>
+            <p id="tr-first-desc">Training runs on a free GPU in Google Colab, not in this page. Open <code>kiln_studio.ipynb</code> in Colab, press <strong>Run all</strong>, and wait for cell 2 to print the <strong>Open Kiln Train</strong> button. Its link looks like <code>https://&hellip;trycloudflare.com/?key=&hellip;</code> &mdash; tap that link and this page opens already connected. Only then press <strong>Start training</strong>.</p>
+            <div class="tr-first-actions" id="tr-first-actions">
+              <a class="btn btn-small btn-ember" data-cloud-link="colab" href="https://colab.research.google.com/" target="_blank" rel="noopener">Open kiln_studio.ipynb in Colab</a>
+              <a class="btn btn-small" href="kiln_studio.ipynb" download>Download the notebook</a>
+            </div>
+          </div>
+        </section>
+
         <div class="tr-app" id="tr-app">
           <div class="tr-tabs" role="tablist" aria-label="Training workspace">
             <button class="tr-tab" id="tr-tab-configure" type="button" role="tab" aria-selected="true" aria-controls="tr-pane-configure" data-tab="configure">
@@ -2212,6 +2267,40 @@ async function probeServer(base) {
     return data && data.ok === true && data.service === "kiln-jobs" ? data : null;
   } catch { return null; }
 }
+// Step 1 banner above the workspace: says to run the Colab notebook first, and
+// flips to a connected state once this page is being served by that session.
+const FIRST_WAITING_DESC = 'Training runs on a free GPU in Google Colab, not in this page. Open <code>kiln_studio.ipynb</code> in Colab, press <strong>Run all</strong>, and wait for cell 2 to print the <strong>Open Kiln Train</strong> button. Its link looks like <code>https://&hellip;trycloudflare.com/?key=&hellip;</code> &mdash; tap that link and this page opens already connected. Only then press <strong>Start training</strong>.';
+const FIRST_COLAB_DESC = 'This page is being served by your Colab session, so the GPU is ready. Pick a model and data, check the Run preview, and press <strong>Start training</strong> below. Keep the Colab tab open while it runs.';
+const FIRST_SERVER_KAGGLE_DESC = 'This page is connected to the training server and runs go to a free Kaggle GPU in the background. Pick a model and data and press <strong>Start training</strong> below &mdash; there is no notebook to open.';
+const FIRST_SERVER_MANUAL_DESC = 'This page is connected to the training server, but no Kaggle keys are saved, so you start the notebook yourself with the copy-paste block shown after pressing <strong>Start training</strong> below.';
+function updateFirstBanner() {
+  const box = $("tr-first");
+  if (!box) return;
+  const num = $("tr-first-num");
+  const title = $("tr-first-title");
+  const desc = $("tr-first-desc");
+  const actions = $("tr-first-actions");
+  if (!num || !title || !desc || !actions) return;
+  if (serverOk && serverRuntime === "colab") {
+    box.dataset.state = "connected";
+    num.textContent = "\u2713";
+    title.textContent = "Connected to your Colab GPU";
+    desc.innerHTML = FIRST_COLAB_DESC;
+    actions.hidden = true;
+  } else if (serverOk) {
+    box.dataset.state = "connected";
+    num.textContent = "\u2713";
+    title.textContent = "Connected to the training server";
+    desc.innerHTML = serverKaggle ? FIRST_SERVER_KAGGLE_DESC : FIRST_SERVER_MANUAL_DESC;
+    actions.hidden = true;
+  } else {
+    box.dataset.state = "waiting";
+    num.textContent = "1";
+    title.textContent = "Before you train: run the Colab notebook";
+    desc.innerHTML = FIRST_WAITING_DESC;
+    actions.hidden = false;
+  }
+}
 function updateStartNote(custom) {
   const note = $("jb-new-note");
   const btn = $("jb-submit");
@@ -2227,6 +2316,7 @@ function updateStartNote(custom) {
   } else {
     note.textContent = "Not connected to a training server. Open the link printed by the Colab notebook (or the published Kiln site) to start a run \u2014 there is nothing to paste here.";
   }
+  updateFirstBanner();
   updateRunnerPreview();
   updatePreviewState();
 }

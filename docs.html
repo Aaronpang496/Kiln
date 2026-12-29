@@ -27,7 +27,7 @@
   root.dataset.dayHue = String(hue);
 })();
   </script>
-  <link rel="stylesheet" href="pages.css?v=20261228f">
+  <link rel="stylesheet" href="pages.css?v=20261228g">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -183,7 +183,7 @@
           <h2>Train your own</h2>
           <p>Fine-tuning does not happen in the browser — it needs a real GPU. Kiln works like this: you open a tiny two-cell notebook in <strong>Google Colab</strong> (free T4 GPU), press <strong>Run all</strong>, and it prints an <strong>Open Kiln Train</strong> link. That link opens the Train page <em>served by your Colab session itself</em> (the page is one self-contained HTML file with its styles and script inside, and the notebook carries a copy), already connected — nothing else to publish, no server address to paste, no Kaggle account, no config files. Pick an example or your own settings, press <strong>Start training</strong>, watch progress, loss and the GPU monitor, then download <code>kiln_model.gguf</code> and chat with it.</p>
           <ol class="steps-list">
-            <li><strong>Open <code>kiln_studio.ipynb</code> in Colab.</strong> If you uploaded the Kiln files to a public GitHub repository, open the notebook from there; otherwise download <code>kiln_studio.ipynb</code> from the repository and choose <em>File → Upload notebook</em> at colab.research.google.com. Then pick <strong>Runtime → Change runtime type → T4 GPU</strong>.</li>
+            <li><strong>Open <code>kiln_studio.ipynb</code> in Colab.</strong> If you uploaded the Kiln files to a public GitHub repository, open the notebook from there; otherwise download <code>kiln_studio.ipynb</code> from the repository and choose <em>File → Upload notebook</em> at colab.research.google.com. Then pick <strong>Runtime → Change runtime type → T4 GPU</strong>. The Train page itself says this too: until it is connected, a step 1 banner at the top reminds you to run the notebook first, with <em>Open kiln_studio.ipynb in Colab</em> and <em>Download the notebook</em> buttons. Once you open the link the notebook prints, the banner turns green and says you are connected.</li>
             <li><strong>Press Run all.</strong> Cell 1 installs the training packages and the tunnel helper (about 1–2 minutes). Cell 2 starts Kiln Studio inside the Colab session and shows a big <strong>Open Kiln Train</strong> button, plus the link as text. Tapping it opens the Train page from the session&rsquo;s own web address. The link carries a private session key, so don&rsquo;t share it while the runtime is on.</li>
             <li><strong>Start from an example, or pick a model and data, then press Start training.</strong> The <em>Start from an example</em> card fills the whole form in one tap: Kiln Q&amp;A (bundled sample), Support replies (10-row CSV), Study coach (JSON chat, uses the bigger Qwen2.5 1.5B when connected) and Recipe helper (CSV with SmolLM2 360M). Or choose a model yourself: Qwen2.5 0.5B or SmolLM2 360M for a quick run, or a bigger one — Qwen2.5 1.5B / 3B, SmolLM2 1.7B, Qwen2.5 Coder 0.5B / 1.5B / 3B, or Qwen3 0.6B / 1.7B (ten choices in all; every one is open, needs no Hugging Face login or licence click, and fits a free T4) — bigger ones use more of the T4&rsquo;s memory and take longer to train and export. Use the bundled sample or paste your own CSV / JSON, leave Parameters on Simple, optionally name the run, and press <strong>Start training</strong>. Runs go one at a time on the GPU.</li>
             <li><strong>Keep the Colab tab open.</strong> Training, the loss chart, the GPU monitor (utilization, temperature, VRAM, power), the log and the Files list all come from that Colab session. You can close or reload the Train page and reopen it from the same link while Colab stays open; closing the Colab tab (or stopping its runtime) ends the studio and any run inside it. If that happens, run both cells again for a fresh link.</li>
@@ -277,6 +277,6 @@ tokenizer = AutoTokenizer.from_pretrained("path/to/kiln_adapter")</code></pre>
     </div>
   </footer>
 
-  <script type="module" src="kiln-pages.js?v=20261228f"></script>
+  <script type="module" src="kiln-pages.js?v=20261228g"></script>
 </body>
 </html>
