@@ -76,7 +76,7 @@ You shouldn't have to turn off Windows Defender and pray to the tech gods 🙏�
 * ⏳ **The *"Getting Things Ready"* Stare-Down 👀:** Downloading and shoving gigabytes of math into browser memory takes a minute (*"One moment…"*). Put down the mouse and **do not mash `F5`** like you're trying to buy Taylor Swift tickets 🎟️😱.
 * 🧟 **Offline Cache Zombies:** Because Kiln works offline, aggressive browser caching occasionally clings to older versions like a ghost haunting an abandoned school 👻🏫. If buttons play dead, hit `Ctrl + Shift + R` (or clear site data) to perform an exorcism.
 * 👻 **Goldfish Memory for Local `.gguf` Files 🐠:** Device `.gguf` files are intentionally forgotten when you close the tab for maximum privacy. Close the window by accident and you'll have to pick the file again—no crying in the GitHub Issues tab 😭.
-* 📱 **iPad & Phone Survival Instincts:** Even though I build everything on an iPad, trying to load a massive model on a phone browser may cause Safari or Chrome to quietly crash out of pure self-defense 🏳️.
+* 📱 **iPad & Phone Survival Instincts:** Even though I build everything on an iPad, trying to load a massive model on a phone browser may cause Safari or Chrome to quietly crash out of pure self-defense 🏳️ (but this usually won’t happen because the models are all small to survive in your phone!)
 
 ---
 
