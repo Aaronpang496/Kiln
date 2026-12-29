@@ -1,68 +1,76 @@
 # 🔥 Kiln
 
 <a href="https://lounge.ai"><img src="https://lounge.ai" alt="Aaron Pang on AI Lounge" height="28"></a>
-![Zero Backend](https://shields.io)
-![Privacy](https://shields.io)
-![Fan Speed](https://shields.io)
 
-**An offline-first, 100% browser-native AI chat studio, local `.gguf` runner, BYO-RAM space heater, and free-GPU fine-tuning launchpad**—powered by WebAssembly/WebGPU, pure audacity, and a **\$0.00** server budget 💸🔥💻.
+**A safe, browser-native AI studio for running compact-but-smart local models and fine-tuning your own on Google Colab's free GPUs**—inspired by Unsloth, powered by WebGPU/Wasm, and held together by iced lemon tea and a **\$0.00** server budget 💸🔥💻.
 
-👉 **Launch it before Chrome eats your remaining 14 MB of RAM:** [aaronpang496.github.io/Kiln/](https://github.io)
+👉 **Try Kiln standalone:** [aaronpang496.github.io/Kiln/](https://github.io)  
+🔮 **Soon merging into Prisma AI:** [aaronpang496.github.io/Prisma/](https://github.io)
 
-> *(Yes, this is another static GitHub Pages contraption built on iced lemon tea and Secondary 1 energy. No, I still cannot afford cloud GPUs. Yes, your laptop is about to sound like a Boeing 747 preparing for takeoff.)*
+> *(Yes, this is another static GitHub Pages contraption built by a Secondary 1 student on pure audacity. No, you don't need an RTX 5090. Yes, we are shamelessly borrowing Google's free GPUs to train your AI—and yes, this entire engine is merging straight into **Prisma AI**.)*
 
 ---
 
-## ⚡ Why Does This Exist?
+## 🔮 Merging Into Prisma AI!
 
-After building Prisma AI and watching free cloud APIs die every 14 seconds, I decided to cut out the middleman entirely. Instead of begging a server not to rate-limit you, **Kiln kidnaps an actual Large Language Model and traps it inside your browser tab.**
+Kiln is graduating from a standalone lab experiment and **merging directly into [Prisma AI](https://github.io)**! 
 
-* 🧱 **No login wall** — Open the URL and start typing.
-* ☁️ **No cloud APIs** — Disconnect your Wi-Fi, board a 14-hour flight, or hide inside an MTR tunnel; it still works.
-* 💳 **No "Upgrade to Pro" jumpscares** — You own the hardware, you get unlimited tokens.
-* 🕵️ **Zero tracking** — I don't want your email, I don't have a database, and I couldn't spy on your chats even if I tried.
+Soon, you won't have to choose between Prisma's 40+ cloud free-tier routers (Cloudflare, OpenRouter, Kilo, OVHcloud, Puter) and Kiln's offline browser models. When the internet goes down or free API routers take a collective nap, **Prisma AI will seamlessly fall back to Kiln's local in-browser models**—giving you true hybrid cloud + offline AI on a **\$0.00** server budget.
 
 ---
 
-## 🛠️ What's Under the Hood
+## 🎯 The Two Big Ideas Behind Kiln
 
-### 🧠 1. In-Browser Local Inference (Bye-Bye, Wi-Fi)
-Download a model once and Kiln caches it directly in your browser. After that, everything runs 100% offline.
-* **One-Click Model Shelf:** Pick a lightweight chat model from the menu, let your browser download the weights once, and chat offline until the heat death of the universe.
-* **BYO `.gguf` Mode (Incognito for Weights):** Already hoarding quantized `.gguf` files on your drive like a digital dragon? Drop any local file straight into the tab. It runs purely in memory and vanishes into the void the second you close the tab—zero disk clutter, zero trace.
+Most local AI tools force you to choose between sketchy `.exe` installers that look like crypto miners or giant 40 GB models that melt your laptop into modern art. Kiln fixes both:
 
-### 🏋️ 2. Kiln Studio (Borrow Google's Electricity)
-Think out-of-the-box models have the personality of damp cardboard? Click **Train a model** to launch **Kiln Studio** in Google Colab.
-* **Shameless Free-GPU Mooching:** Fine-tune your own custom AI on Colab's free GPUs without melting your own motherboard into modern art.
-* **Cook in the Cloud, Eat Locally:** Download your freshly baked weights from Colab and load them straight back into Kiln to run offline.
-
-### 🧨 3. Zero-Bloat Controls & Panic Buttons
-* **Keyboard-First Flow:** `Enter` to send, `Shift + Enter` for a new line, and a clean sidebar for your local chat history.
-* **Instant Self-Destruct:** Asked the AI something deeply embarrassing, or downloaded five models and made your C: drive cry? Hit **Clear all** to nuke your chats or **Remove downloaded models** to reclaim gigabytes of storage in one click.
+1. **Safe, Right-Sized Local AI:** Run compact, vetted models directly inside a sandboxed browser tab—small enough to fit on a normal laptop, smart enough to actually be useful.
+2. **Unsloth-Style Free-GPU Fine-Tuning:** Inspired by **Unsloth**, Kiln connects straight to **Google Colab** so you can train a custom model on free cloud GPUs, download your freshly baked `.gguf` file, and run it offline in seconds.
 
 ---
 
-## 🗺️ How Data Moves (Spoiler: It Doesn't)
+## 🚀 Core Features
+
+### 🏋️ 1. Kiln Studio — Free-GPU Training (Inspired by Unsloth)
+Why settle for a generic chatbot when you can train your own model without paying a cent?
+* **One-Click Google Colab Launchpad:** Hit **Train a model** to jump straight into **Kiln Studio** on Google Colab—borrowing Google's free T4 GPUs instead of turning your own laptop into a frying pan.
+* **Fast, Lightweight Fine-Tuning:** Inspired by Unsloth's "make training fast, cheap, and accessible to normal humans" philosophy—bring your dataset, fine-tune efficiently, and export a compact model ready for the browser.
+* **Train in the Cloud, Run Offline Forever:** Download your newly trained model weights from Colab and drop them right back into Kiln (or soon, Prisma AI!) to chat with zero internet required.
+
+### 🛡️ 2. Safe, Compact Models That Don't Melt Your Device
+You shouldn't have to disable your antivirus or buy a server rack just to run an AI locally.
+* **Zero-Install Browser Sandbox:** Everything executes inside your browser tab—no sketchy terminal scripts, no random system drivers, and zero access to your personal files.
+* **Curated "Small-But-Mighty" Model Shelf:** Hand-picked compact models quantized to stay lightweight on memory while still punching way above their weight class in actual intelligence.
+* **Download Once, Offline Forever:** Models cache safely inside your browser storage. Turn off Wi-Fi, board a flight, or enter an MTR tunnel—your AI doesn't even notice.
+* **Ephemeral BYO `.gguf` Mode:** Already have a safe `.gguf` file on your drive? Load it straight into the tab. It runs purely in memory and vanishes without a trace the second you close the window.
+
+### 🔒 3. Paranoid-Grade Privacy & Zero Bloat
+* **Nothing Leaves Your Device:** No login wall, no backend server, no database, and no "your chats help train our future models" fine print.
+* **One-Click Storage Cleanup:** Out of disk space or regretting your chat history? Smash **Clear all** to wipe your conversations or **Remove downloaded models** to reclaim gigabytes instantly.
+
+---
+
+## 🔄 The Kiln Workflow
 
 ```text
-[ Your Prompt ] ──▶ [ Your Browser Tab (Wasm / WebGPU) ] ──▶ [ AI Reply ]
-                              ▲
-                              │ (Downloads once, then offline forever)
-                 [ Browser Cache / Local .gguf ]
-                              ▲
-                              │ (Optional free fine-tuning)
-                 [ Kiln Studio on Google Colab ]
+  [ 1. Train (Optional) ] ──▶ Open Kiln Studio in Google Colab (Free GPU)
+                                           │
+                               Download custom .gguf model
+                                           ▼
+  [ 2. Load Safely ]      ──▶ Pick a compact built-in model OR drop your .gguf
+                                           │
+                               Cached safely inside browser sandbox
+                                           ▼
+  [ 3. Chat Offline ]     ──▶ 100% private inference in Kiln (and soon Prisma AI!)
 ```
 
 ---
 
 ## ⚠️ Known "Features" (Do Not Open an Issue For These)
 
-* 🛫 **Unscheduled Spaceflight:** Running a neural network inside a browser tab will spin your laptop fans fast enough to achieve low-Earth orbit. Pick a **small model first** unless you want to fry an egg on your keyboard.
-* ⏳ **The "Getting Things Ready" Stare-Down:** Loading gigabytes of math into memory takes a minute (*"One moment…"*). Do not panic and mash `F5` like you're trying to buy concert tickets.
-* 🧟 **Offline Cache Zombies:** Because Kiln is offline-first, your browser occasionally clings to an older version like an ex who won't return your hoodie. If buttons play dead, hit `Ctrl + Shift + R` (or clear site data) to exorcise it.
-* 👻 **Goldfish Memory for Local `.gguf` Files:** Device `.gguf` files are intentionally forgotten when you close the tab. Close the window by accident, and you'll have to pick the file again.
-* 📱 **Mobile Device Warning:** Loading a massive model on a budget phone may cause Safari or Chrome to quietly crash out of sheer self-preservation.
+* 🛫 **Unscheduled Spaceflight:** Even small models are still billions of math operations per second. Your laptop fans *will* spin up—start with a **small model first** unless you enjoy warm palms.
+* ⏳ **The "Getting Things Ready" Stare-Down:** Downloading and initializing weights in browser memory takes a moment. Don't panic and mash `F5` ten times.
+* 🧟 **Offline Cache Zombies:** Because Kiln runs offline-first, aggressive browser caching occasionally clings to older versions. If buttons play dead, hit `Ctrl + Shift + R` (or clear site data) to wake it up.
+* 👻 **Goldfish Memory for Local Files:** Custom `.gguf` files opened from your device are intentionally forgotten when you close the tab for privacy and zero clutter.
 
 ---
 
@@ -70,12 +78,13 @@ Think out-of-the-box models have the personality of damp cardboard? Click **Trai
 
 | Layer | What's Actually Holding It Together |
 | :--- | :--- |
-| 🎨 **Frontend** | Vanilla HTML/CSS/JS, static hosting, and pure audacity (GitHub Pages) |
-| 🧠 **Inference Engine** | In-browser local LLM runner + native `.gguf` loader |
-| 🏋️ **Training Pipeline** | One-click handoff to **Kiln Studio** on Google Colab's free GPUs |
-| 💾 **Persistence** | Local browser storage (offline model cache + local chat history) |
-| ❄️ **Cooling System** | Your laptop's terrified little fans working overtime |
+| 🎨 **Frontend** | Static web stack on GitHub Pages — zero backend, zero tracking |
+| 🧠 **Safe Runtime** | Sandboxed in-browser LLM engine + local `.gguf` loader |
+| 🏋️ **Training Pipeline** | **Kiln Studio** on Google Colab free GPUs (Unsloth-inspired workflow) |
+| 🔮 **Ecosystem** | Standalone web app merging directly into **Prisma AI** |
+| 💾 **Local Storage** | Browser cache for offline models + one-click wipe controls |
 
 ---
 
-*Built with **$0.00**, zero servers, and the unwavering belief that a browser tab can do anything if you bully your RAM hard enough.* 🔥🚀
+*Built with **$0.00**, zero servers, and the unwavering belief that anyone should be able to train and run their own AI safely.* 🔥🚀
+
