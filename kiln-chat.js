@@ -1,7 +1,7 @@
 /*! Kiln chat script - single-file bundle for index.html.
  *  Sections: site.config.js, models.js, chat.js.
  *  The wllama engine is the vendored pair index.js + wllama.wasm next to this file. */
-import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261228e";
+import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261228f";
 
 /* ============================================================
    site.config.js

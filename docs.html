@@ -27,7 +27,7 @@
   root.dataset.dayHue = String(hue);
 })();
   </script>
-  <link rel="stylesheet" href="pages.css?v=20261228e">
+  <link rel="stylesheet" href="pages.css?v=20261228f">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -171,6 +171,10 @@
               <h3>Does it work on a phone?</h3>
               <p>Yes &mdash; every model in the list is under 500 MB and chosen to open on a phone or a 4 GB laptop. Mobile browsers still give a tab less memory than a computer, so keep one model open at a time and expect the tab to be reloaded if you switch to heavy apps while a model is running.</p>
             </div>
+            <div class="faq-item">
+              <h3>After updating the files, the pages look plain (no colours, oversized icons)</h3>
+              <p>The styling comes from two files that must sit in the same folder as the pages: <code>chat.css</code> (Chat page) and <code>pages.css</code> (Help and Train links). If they are missing or were renamed (for example <code>chat (1).css</code>), the pages still work but look unstyled. Re-upload both from the site files with those exact names, wait a minute for GitHub Pages to publish, then hard-reload. The Train page (<code>cloud.html</code>) keeps its styles inside the file, so it looks right even when the others do not.</p>
+            </div>
           </div>
         </section>
 
@@ -181,7 +185,7 @@
           <ol class="steps-list">
             <li><strong>Open <code>kiln_studio.ipynb</code> in Colab.</strong> If you uploaded the Kiln files to a public GitHub repository, open the notebook from there; otherwise download <code>kiln_studio.ipynb</code> from the repository and choose <em>File → Upload notebook</em> at colab.research.google.com. Then pick <strong>Runtime → Change runtime type → T4 GPU</strong>.</li>
             <li><strong>Press Run all.</strong> Cell 1 installs the training packages and the tunnel helper (about 1–2 minutes). Cell 2 starts Kiln Studio inside the Colab session and shows a big <strong>Open Kiln Train</strong> button, plus the link as text. Tapping it opens the Train page from the session&rsquo;s own web address. The link carries a private session key, so don&rsquo;t share it while the runtime is on.</li>
-            <li><strong>Start from an example, or pick a model and data, then press Start training.</strong> The <em>Start from an example</em> card fills the whole form in one tap: Kiln Q&amp;A (bundled sample), Support replies (10-row CSV), Study coach (JSON chat, uses the bigger Qwen2.5 1.5B when connected) and Recipe helper (CSV with SmolLM2 360M). Or choose a model yourself: Qwen2.5 0.5B or SmolLM2 360M for a quick run, or a bigger one — Qwen2.5 1.5B, SmolLM2 1.7B or Qwen2.5 3B — which use more of the T4&rsquo;s memory and take longer to train and export. Use the bundled sample or paste your own CSV / JSON, leave Parameters on Simple, optionally name the run, and press <strong>Start training</strong>. Runs go one at a time on the GPU.</li>
+            <li><strong>Start from an example, or pick a model and data, then press Start training.</strong> The <em>Start from an example</em> card fills the whole form in one tap: Kiln Q&amp;A (bundled sample), Support replies (10-row CSV), Study coach (JSON chat, uses the bigger Qwen2.5 1.5B when connected) and Recipe helper (CSV with SmolLM2 360M). Or choose a model yourself: Qwen2.5 0.5B or SmolLM2 360M for a quick run, or a bigger one — Qwen2.5 1.5B / 3B, SmolLM2 1.7B, Qwen2.5 Coder 0.5B / 1.5B / 3B, or Qwen3 0.6B / 1.7B (ten choices in all; every one is open, needs no Hugging Face login or licence click, and fits a free T4) — bigger ones use more of the T4&rsquo;s memory and take longer to train and export. Use the bundled sample or paste your own CSV / JSON, leave Parameters on Simple, optionally name the run, and press <strong>Start training</strong>. Runs go one at a time on the GPU.</li>
             <li><strong>Keep the Colab tab open.</strong> Training, the loss chart, the GPU monitor (utilization, temperature, VRAM, power), the log and the Files list all come from that Colab session. You can close or reload the Train page and reopen it from the same link while Colab stays open; closing the Colab tab (or stopping its runtime) ends the studio and any run inside it. If that happens, run both cells again for a fresh link.</li>
             <li><strong>Download the results.</strong> When training finishes, <code>kiln_adapter.zip</code> (the adapter, the tokenizer and <code>kiln_training_log.json</code>) and <code>kiln_model.gguf</code> appear under Files on the run card. Bigger models take a few minutes longer to export; <code>kiln_model.gguf</code> for Qwen2.5 3B is roughly 2 GB.</li>
             <li><strong>Chat with your model.</strong> Open <a href="index.html?open=gguf">Chat</a>, press <strong>GGUF file</strong> (in the message box or the model sheet) and choose <code>kiln_model.gguf</code>. It runs in the tab as your tuned model, with nothing uploaded. Files above about 1 GB need a laptop or desktop &mdash; they usually run out of memory on a phone.</li>
@@ -273,6 +277,6 @@ tokenizer = AutoTokenizer.from_pretrained("path/to/kiln_adapter")</code></pre>
     </div>
   </footer>
 
-  <script type="module" src="kiln-pages.js?v=20261228e"></script>
+  <script type="module" src="kiln-pages.js?v=20261228f"></script>
 </body>
 </html>
