@@ -23,7 +23,7 @@ Soon, you won't have to choose between Prisma's 40+ cloud free-tier routers (Clo
 
 Most local AI tools force you to choose between sketchy `.exe` installers that look like crypto miners or giant 40 GB models that melt your laptop into modern art. Kiln fixes both:
 
-1. **Safe, Right-Sized Local AI:** Run compact, vetted models directly inside a sandboxed browser tab—small enough to fit on a normal laptop, smart enough to actually be useful.
+1. **Safe, Right-Sized Local AI:** Run compact, vetted models directly inside a sandboxed browser tab—small enough to fit on a normal laptop or even a phone, smart enough to actually be useful.
 2. **Unsloth-Style Free-GPU Fine-Tuning:** Inspired by **Unsloth**, Kiln connects straight to **Google Colab** so you can train a custom model on free cloud GPUs, download your freshly baked `.gguf` file, and run it offline in seconds.
 
 ---
