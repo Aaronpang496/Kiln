@@ -2075,6 +2075,11 @@ let serverGpu = "";        // GPU name reported by Kiln Studio, e.g. "Tesla T4"
 let serverSession = null;  // Kiln Studio's session clock: {started, age_s, budget_s, estimate_end_ms}
 let studioKey = loadStore(KEY_STORE);
 let sessionMinutesSaved = Number(loadStore(SESSION_MIN_KEY)) || 0;   // 0 = not chosen yet: use the studio's own setting
+// True when this page itself was served by Kiln Studio through its fresh trycloudflare link:
+// then a failed health check means "still starting / just dropped", never "no notebook".
+const IS_STUDIO_PAGE = /\.trycloudflare\.com$/i.test(location.hostname);
+let serverProbing = false;   // a health check is already running
+let serverProbeTimer = null; // retry while the server has not answered yet
 
 const CFG_DEFAULTS = {
   base_model: "Qwen/Qwen2.5-0.5B-Instruct",
@@ -2520,11 +2525,13 @@ async function pushSessionMinutes(minutes, quiet) {
 /* Returns the health reply when `base` is a Kiln jobs Worker, otherwise null. */
 async function probeServer(base) {
   if (!base) return null;
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch { /* gone */ } }, 6000) : null;
   try {
-    const res = await fetch(base + "/api/health", { cache: "no-store" });
+    const res = await fetch(base + "/api/health", { cache: "no-store", signal: ctl ? ctl.signal : undefined });
     const data = await res.json();
     return data && data.ok === true && data.service === "kiln-jobs" ? data : null;
-  } catch { return null; }
+  } catch { return null; } finally { if (timer) clearTimeout(timer); }
 }
 // Step 1 banner above the workspace: says to run the Colab notebook first, and
 // flips to a connected state once this page is being served by that session.
@@ -2579,48 +2586,77 @@ function updateStartNote(custom) {
   updateRunnerPreview();
   updatePreviewState();
 }
-/* Tries a saved Colab-studio link first, then this page's own origin, then DEFAULT_SERVER. */
-async function refreshServerNote() {
+/* Tries a saved Colab-studio link first, then this page's own origin, then DEFAULT_SERVER.
+   While nothing answers it keeps retrying by itself: a fresh trycloudflare link can take a
+   few seconds to become reachable, and a page opened from that link cannot fall back to
+   the published site (the Studio key only lives on the session's own address). */
+async function refreshServerNote(retrying) {
   const note = $("jb-server-note");
   const box = $("jb-server");
-  if (!note || !box) return;
-  box.dataset.state = "";
-  if (!serverOk) { note.textContent = "Checking the training server\u2026"; }
-  const saved = normalizeServer(loadStore(SERVER_STORE));
-  const candidates = [];
-  if (saved) candidates.push(saved);
-  if (/^https?:$/.test(location.protocol) && !candidates.includes(location.origin)) candidates.push(location.origin);
-  const fallback = (() => { try { return new URL(DEFAULT_SERVER).origin; } catch { return ""; } })();
-  if (fallback && !candidates.includes(fallback)) candidates.push(fallback);
-  let ok = null, used = "";
-  for (const base of candidates) {
-    ok = await probeServer(base);
-    if (ok) { used = base; break; }
+  if (!note || !box || serverProbing) return;
+  serverProbing = true;
+  if (serverProbeTimer) { clearTimeout(serverProbeTimer); serverProbeTimer = null; }
+  try {
+    box.dataset.state = "";
+    if (!serverOk) {
+      note.textContent = retrying
+        ? "Still trying to reach your Colab session\u2026"
+        : "Checking the training server\u2026";
+    }
+    const saved = normalizeServer(loadStore(SERVER_STORE));
+    const candidates = [];
+    if (saved) candidates.push(saved);
+    if (/^https?:$/.test(location.protocol) && !candidates.includes(location.origin)) candidates.push(location.origin);
+    const fallback = (() => { try { return new URL(DEFAULT_SERVER).origin; } catch { return ""; } })();
+    if (fallback && !candidates.includes(fallback)) candidates.push(fallback);
+    let ok = null, used = "";
+    for (const base of candidates) {
+      ok = await probeServer(base);
+      if (ok) { used = base; break; }
+    }
+    if (ok) {
+      await connectServer(ok, used, saved);
+    } else {
+      await disconnectServer(saved, retrying);
+    }
+  } finally {
+    serverProbing = false;
+    if (!serverOk) serverProbeTimer = setTimeout(() => refreshServerNote(true), POLL_MS);
   }
-  if (ok) {
-    API = used;
-    serverOk = true;
-    serverKaggle = !!ok.kaggle;
-    serverRuntime = ok.runtime === "colab" ? "colab" : "worker";
-    serverGpu = serverRuntime === "colab" && typeof ok.gpu === "string" ? ok.gpu : "";
-    serverSession = serverRuntime === "colab" && ok.session && typeof ok.session === "object" ? ok.session : null;
-    if (serverSession && sessionMinutesSaved) await pushSessionMinutes(sessionMinutesSaved, true);
-    // A studio link that answered stays saved; falling back to another server forgets a dead link/key.
-    if (saved && used !== saved) { saveStore(SERVER_STORE, ""); saveStore(KEY_STORE, ""); studioKey = ""; }
-    else if (serverRuntime !== "colab" && studioKey && !saved) { saveStore(KEY_STORE, ""); studioKey = ""; }
-    renderExtraModels(Array.isArray(ok.models) ? ok.models : []);
-    // The server answered: nothing to configure, so keep the notice out of sight.
-    box.hidden = true;
-    note.textContent = serverRuntime === "colab"
-      ? "Connected to Kiln Studio in Colab" + (ok.gpu ? " (" + ok.gpu + ")" : "") + "."
-      : "Connected to the training server, so runs, live progress, checkpoints and files all work here.";
+}
+async function connectServer(ok, used, saved) {
+  const note = $("jb-server-note");
+  const box = $("jb-server");
+  API = used;
+  serverOk = true;
+  serverKaggle = !!ok.kaggle;
+  serverRuntime = ok.runtime === "colab" ? "colab" : "worker";
+  serverGpu = serverRuntime === "colab" && typeof ok.gpu === "string" ? ok.gpu : "";
+  serverSession = serverRuntime === "colab" && ok.session && typeof ok.session === "object" ? ok.session : null;
+  if (serverSession && sessionMinutesSaved) await pushSessionMinutes(sessionMinutesSaved, true);
+  // A studio link that answered stays saved; falling back to another server forgets a dead link/key.
+  if (saved && used !== saved) { saveStore(SERVER_STORE, ""); saveStore(KEY_STORE, ""); studioKey = ""; }
+  else if (serverRuntime !== "colab" && studioKey && !saved) { saveStore(KEY_STORE, ""); studioKey = ""; }
+  renderExtraModels(Array.isArray(ok.models) ? ok.models : []);
+  // The server answered: nothing to configure, so keep the notice out of sight.
+  box.hidden = true;
+  note.textContent = serverRuntime === "colab"
+    ? "Connected to Kiln Studio in Colab" + (ok.gpu ? " (" + ok.gpu + ")" : "") + "."
+    : "Connected to the training server, so runs, live progress, checkpoints and files all work here.";
+  updateStartNote();
+}
+async function disconnectServer(saved, retrying) {
+  const note = $("jb-server-note");
+  const box = $("jb-server");
+  serverOk = false; serverKaggle = false; serverRuntime = ""; serverGpu = ""; serverSession = null;
+  renderExtraModels([]);
+  box.hidden = false; box.dataset.state = "todo";
+  if (saved || IS_STUDIO_PAGE) {
+    note.textContent = retrying
+      ? "Still trying to reach your Colab session\u2026 A fresh link can take a moment before it answers, so Kiln keeps trying by itself."
+      : "Your Colab Studio link is not answering yet. A fresh Cloudflare link can take a few seconds to start working, and Kiln keeps trying by itself \u2014 wait about 10 seconds and reload the page if it says the server was not found. If it still does not open, the Colab session has probably stopped: press Run all again for a new link.";
   } else {
-    serverOk = false; serverKaggle = false; serverRuntime = ""; serverGpu = ""; serverSession = null;
-    renderExtraModels([]);
-    box.hidden = false; box.dataset.state = "todo";
-    note.textContent = saved
-      ? "The Colab Studio link is not answering \u2014 the notebook has probably stopped. Models you saved with \u201cSave to Chat\u201d still open in Chat without Colab. To train again, open kiln_studio.ipynb in Colab, press Run all, and tap the new Open Kiln Train link."
-      : "Not connected to a training server. Open kiln_studio.ipynb in Colab, press Run all, and tap the Open Kiln Train link it prints \u2014 it connects by itself. Chat and saved models keep working without Colab.";
+    note.textContent = "Not connected to a training server. Open kiln_studio.ipynb in Colab, press Run all, and tap the Open Kiln Train link it prints \u2014 it connects by itself. Chat and saved models keep working without Colab.";
   }
   updateStartNote();
 }
@@ -3144,7 +3180,12 @@ async function refreshAll(manual) {
   } finally { refreshing = false; }
 }
 setInterval(() => { if (!document.hidden) refreshAll(false); }, POLL_MS);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAll(false); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  refreshAll(false);
+  if (!serverOk) refreshServerNote(true);
+});
+window.addEventListener("online", () => { if (!serverOk) refreshServerNote(true); });
 $("jb-refresh").addEventListener("click", async () => {
   $("jb-refresh").disabled = true;
   await refreshAll(true);
