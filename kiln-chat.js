@@ -1,7 +1,7 @@
 /*! Kiln chat script - single-file bundle for index.html.
  *  Sections: site.config.js, models.js, chat.js.
  *  The wllama engine is the vendored pair index.js + wllama.wasm next to this file. */
-import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261230j";
+import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261230l";
 
 /* ============================================================
    site.config.js
@@ -1058,10 +1058,14 @@ function replyLimits(engine) {
   if (engine?.limits) return engine.limits;
   return limitFor(modelBytes(engine));
 }
-// Generation settings. Tiny models drift easily, so they sample less freely.
+// Generation settings. Tiny models drift easily, so they sample less freely;
+// small models up to about 1.7 GB get a steadier preset than larger ones.
 function samplingFor(bytes) {
   if (bytes < 200e6) {
     return { system: TINY_SYSTEM_PROMPT, temperature: 0.4, top_p: 0.9, top_k: 30, repeat_penalty: 1.1 };
+  }
+  if (bytes <= 1.2e9) {
+    return { system: SYSTEM_PROMPT, temperature: 0.35, top_p: 0.9, top_k: 30, repeat_penalty: 1.12 };
   }
   return { system: SYSTEM_PROMPT, temperature: 0.7, top_p: 0.9, top_k: 40, repeat_penalty: 1.08 };
 }
@@ -1084,22 +1088,47 @@ async function generate(chat) {
   // replies are left out so the model doesn't imitate them.
   const limits = replyLimits(engine);
   const history = [];
+  // Budget in rough tokens (about 4 characters each) and a hard cap on past
+  // messages (smaller on phones, where limits.history and limits.ctx are smaller).
+  const budget = Math.round(limits.history / 4);
+  const maxMessages = limits.ctx <= 1024 ? 8 : 12;
   let used = 0;
   const past = chat.messages.slice(0, -1);
+  // Templates such as Gemma's require user/assistant turns to alternate.
+  // Skipping a failed reply can leave two turns with the same role in a row,
+  // so fold them into one message instead of sending an invalid chat.
+  const pushTurn = (role, text) => {
+    if (history.length && history[0].role === role) {
+      history[0] = { role, content: `${text}\n\n${history[0].content}` };
+    } else {
+      history.unshift({ role, content: text });
+    }
+  };
+  const firstUserIdx = past.findIndex((m) => m.role === "user" && m.content && !m.error);
+  let firstKept = false;
   for (let i = past.length - 1; i >= 0; i -= 1) {
     const m = past[i];
     if (!m.content || m.error) continue;
     const text = String(m.content);
-    if (used + text.length > limits.history && history.length) break;
-    // Templates such as Gemma's require user/assistant turns to alternate.
-    // Skipping a failed reply above can leave two turns with the same role in
-    // a row, so fold them into one message instead of sending an invalid chat.
-    if (history.length && history[0].role === m.role) {
-      history[0] = { role: m.role, content: `${text}\n\n${history[0].content}` };
+    const cost = Math.ceil(text.length / 4);
+    const isFirst = i === firstUserIdx;
+    if (!isFirst && history.length && (used + cost > budget || history.length >= maxMessages)) break;
+    if (isFirst) firstKept = true;
+    pushTurn(m.role, text);
+    used += cost;
+  }
+  // Keep the thread's opening question even when the chat is longer than the
+  // budget, so the model still knows what the conversation is about.
+  if (firstUserIdx >= 0 && !firstKept) {
+    const opening = past[firstUserIdx];
+    const text = String(opening.content);
+    if (!history.length) {
+      pushTurn(opening.role, text);
+    } else if (history[0].role === opening.role) {
+      history[0] = { role: opening.role, content: `${text}\n\n${history[0].content}` };
     } else {
-      history.unshift({ role: m.role, content: text });
+      history.unshift({ role: opening.role, content: text });
     }
-    used += text.length;
   }
   const sampling = samplingFor(modelBytes(engine));
   const messages = [{ role: "system", content: sampling.system }, ...history];

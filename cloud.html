@@ -1530,6 +1530,7 @@ select.jb-input {
                       <div class="jb-field-top"><label for="jb-epochs">Epochs</label><output id="jb-epochs-out" for="jb-epochs">8</output></div>
                       <input class="jb-range" id="jb-epochs" type="range" min="1" max="30" step="1" value="8">
                       <p class="jb-hint">How many times the model reads your examples. Eight is a good default; go up to 30 for more steps on a bigger file (it takes that many times longer). The preview shows the total steps.</p>
+                      <p class="jb-hint jb-reco" id="jb-reco" aria-live="polite" hidden></p>
                     </div>
                     <div class="jb-field">
                       <label for="jb-lr">Learning rate</label>
@@ -1558,6 +1559,10 @@ select.jb-input {
                         <input class="jb-range" id="jb-maxlen" type="range" min="128" max="1024" step="128" value="512">
                         <p class="jb-hint">Longest question plus answer, in tokens. Shorter examples train faster.</p>
                       </div>
+                      <div class="jb-field jb-field-check">
+                        <label class="jb-check"><input type="checkbox" id="jb-all-turns"><span>Train on every assistant reply in multi-turn chats</span></label>
+                        <p class="jb-hint">When a chat has several replies, each reply becomes its own training example. Leave off to train on the final reply only.</p>
+                      </div>
                       <div class="jb-field">
                         <label for="jb-quant">GGUF compression</label>
                         <select class="jb-input" id="jb-quant">
@@ -1565,6 +1570,7 @@ select.jb-input {
                           <option value="Q3_K_M">Q3_K_M &middot; smallest (best for iPads)</option>
                           <option value="IQ4_XS">IQ4_XS &middot; small &amp; sharp</option>
                           <option value="IQ3_XS">IQ3_XS &middot; tiniest (smallest files)</option>
+                          <option value="IQ2_XS">IQ2_XS &middot; extreme (needs a good fit)</option>
                           <option value="Q8_0">Q8_0 &middot; sharper, bigger</option>
                           <option value="f16">f16 &middot; uncompressed</option>
                         </select>
@@ -2108,6 +2114,7 @@ const CFG_DEFAULTS = {
   quant_type: "Q4_K_M",
   export_gguf: true,
   system_prompt: "",
+  all_turns: false,
 };
 // Phone-safe base models only: both fit on a free T4 and export a GGUF under
 // 500 MB that opens in a browser tab on a phone.
@@ -2130,8 +2137,8 @@ const MODEL_LABELS = {
 // Biggest training text accepted from the Dataset box / uploaded file (same limit as Kiln Studio).
 const DATA_MAX_CHARS = 2000000;
 // GGUF compression choices and rough size factors relative to Q4_K_M.
-const QUANT_TYPES = ["Q4_K_M", "Q3_K_M", "IQ4_XS", "IQ3_XS", "Q8_0", "f16"];
-const QUANT_FACTORS = { Q4_K_M: 1, Q3_K_M: 0.76, IQ4_XS: 0.9, IQ3_XS: 0.66, Q8_0: 1.65, f16: 3 };
+const QUANT_TYPES = ["Q4_K_M", "Q3_K_M", "IQ4_XS", "IQ3_XS", "IQ2_XS", "Q8_0", "f16"];
+const QUANT_FACTORS = { Q4_K_M: 1, Q3_K_M: 0.76, IQ4_XS: 0.9, IQ3_XS: 0.66, IQ2_XS: 0.52, Q8_0: 1.65, f16: 3 };
 // Browser RAM is a bit more than the file (KV cache + overhead): a rough guide only.
 function sizeForQuant(mb, quant) {
   const m = Math.max(1, Math.round((Number(mb) || 0) * (QUANT_FACTORS[quant] || 1)));
@@ -2816,6 +2823,7 @@ function applyConfig(cfg) {
   $("jb-lr").value = [0.0001, 0.0002, 0.0005].includes(Number(c.learning_rate)) ? String(Number(c.learning_rate)) : "0.0002";
   $("jb-quant").value = QUANT_TYPES.includes(c.quant_type) ? c.quant_type : "Q4_K_M";
   $("jb-export").checked = c.export_gguf !== false;
+  if ($("jb-all-turns")) $("jb-all-turns").checked = !!c.all_turns;
   syncForm();
   return { modelMissing };
 }
@@ -2837,6 +2845,7 @@ function readConfig() {
     learning_rate: [0.0001, 0.0002, 0.0005].includes(Number($("jb-lr").value)) ? Number($("jb-lr").value) : 0.0002,
     quant_type: QUANT_TYPES.includes($("jb-quant").value) ? $("jb-quant").value : "Q4_K_M",
     export_gguf: !!$("jb-export").checked,
+    all_turns: !!($("jb-all-turns") && $("jb-all-turns").checked),
   };
 }
 // What the "Runs on" line of the Run preview rail says.
@@ -2857,6 +2866,25 @@ function updatePreviewState() {
   pill.dataset.tone = serverOk ? "ok" : "muted";
   text.textContent = serverOk ? "Ready" : "Not ready";
 }
+// Suggests a starting epoch count and learning rate for the number of rows in the file.
+function recoFor(rows) {
+  if (!rows || rows < 1) return null;
+  if (rows < 250) return { epochs: 10, lr: 0.0002 };
+  if (rows < 1000) return { epochs: 6, lr: 0.0002 };
+  return { epochs: 3, lr: 0.0001 };
+}
+function updateReco(rows) {
+  const box = $("jb-reco");
+  if (!box) return;
+  const r = recoFor(rows);
+  if (!r) {
+    box.hidden = true;
+    box.textContent = "";
+    return;
+  }
+  box.textContent = `With ${rows} row${rows === 1 ? "" : "s"}, a good starting point is about ${r.epochs} epochs and learning rate ${r.lr}.`;
+  box.hidden = false;
+}
 function syncForm() {
   $("jb-epochs-out").textContent = $("jb-epochs").value;
   $("jb-maxlen-out").textContent = $("jb-maxlen").value;
@@ -2870,6 +2898,7 @@ function syncForm() {
   const modelText = MODEL_LABELS[c.base_model] || c.base_model;
   const upload = c.data_source === "upload";
   const rows = upload ? countExamples($("jb-data-text")?.value || "") : BUNDLED_ROWS;
+  updateReco(rows);
   // Kiln Studio trains with a batch of 4 and holds back about 1/7 for checking.
   const trainRows = Math.max(1, rows - (rows >= 4 ? Math.max(1, Math.floor(rows / 7)) : 0));
   const steps = Math.max(1, Math.ceil(trainRows / 4)) * c.epochs;
