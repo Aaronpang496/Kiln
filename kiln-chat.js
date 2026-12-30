@@ -1,7 +1,7 @@
 /*! Kiln chat script - single-file bundle for index.html.
  *  Sections: site.config.js, models.js, chat.js.
  *  The wllama engine is the vendored pair index.js + wllama.wasm next to this file. */
-import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261230c";
+import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261230j";
 
 /* ============================================================
    site.config.js
@@ -105,6 +105,7 @@ const MODELS = [
     file: "qwen2.5-0.5b-instruct-q4_k_m.gguf",
     tag: "Best all-round",
     needs: "about 1.5 GB free memory",
+    ramNote: "~1.5 GB RAM \u00b7 Phone & browser safe",
     blurb: "Fast and capable for its size. The best first model for drafts, summaries and everyday questions.",
   },
   {
@@ -118,6 +119,7 @@ const MODELS = [
     file: "Qwen3-0.6B-Q4_K_M.gguf",
     tag: "Smartest",
     needs: "about 1.5 GB free memory",
+    ramNote: "~1.5 GB RAM \u00b7 Phone & browser safe",
     blurb: "The newest model here and the strongest of the small ones. Fast, direct answers and still comfortable on a phone.",
     // Qwen3 models "think" before answering unless the chat template is told
     // not to. Thinking would spend the whole reply budget on hidden notes, so
@@ -135,6 +137,7 @@ const MODELS = [
     file: "SmolLM2-360M-Instruct-Q4_K_M.gguf",
     tag: "Older devices",
     needs: "about 1 GB free memory",
+    ramNote: "~1 GB RAM \u00b7 Phone & browser safe",
     blurb: "A small download that writes mostly sensible sentences. A good pick for older laptops and phones.",
   },
   {
@@ -148,6 +151,7 @@ const MODELS = [
     file: "google_gemma-3-270m-it-Q4_K_M.gguf",
     tag: "Tiny",
     needs: "about 1 GB free memory",
+    ramNote: "~1 GB RAM \u00b7 Phone & browser safe",
     blurb: "Google's smallest chat model. Very light on memory and storage; best for short, simple answers.",
   },
   {
@@ -161,6 +165,7 @@ const MODELS = [
     file: "SmolLM2-135M-Instruct-Q4_K_M.gguf",
     tag: "Smallest",
     needs: "about 0.5 GB free memory",
+    ramNote: "~0.5 GB RAM \u00b7 Phone & browser safe",
     blurb: "The tiniest download — fine for testing that chat works, but too small for real conversations: it often drifts off-topic. Pick Everyday chat or Smartest answers for real chats.",
   },
 ];
@@ -238,9 +243,43 @@ function limitFor(bytes) {
   // The batch size matters most: llama.cpp reserves one logits row per token
   // in a batch, and for models with a ~150k vocabulary that buffer alone is
   // tens of megabytes. Keeping batches small leaves room for the reply.
-  if (bytes > 1.4e9) return { ctx: 1024, batch: 32, maxTokens: 256, history: 2200 };
-  if (bytes > 600e6) return { ctx: 1536, batch: 48, maxTokens: 320, history: 3000 };
-  return { ctx: 2048, batch: 64, maxTokens: 384, history: 4200 };
+  let lim;
+  if (bytes > 1.4e9) lim = { ctx: 1024, batch: 32, maxTokens: 256, history: 2200 };
+  else if (bytes > 600e6) lim = { ctx: 1536, batch: 48, maxTokens: 320, history: 3000 };
+  else lim = { ctx: 2048, batch: 64, maxTokens: 384, history: 4200 };
+  // Phones, iPads and low-memory browsers get a shorter context: KV cache memory
+  // grows with n_ctx, and Safari closes tabs that grow too big.
+  const mem = Number(navigator.deviceMemory) || 0;
+  if ((isTouchDevice() || isSmallScreen() || (mem > 0 && mem <= 4)) && lim.ctx > 1024) {
+    lim = { ...lim, ctx: 1024, history: Math.min(lim.history, 2600) };
+  }
+  return lim;
+}
+
+// Loading options shared by every model. n_gpu_layers: 0 keeps wllama on the CPU
+// backend (the WebGPU default is what crashed tabs). cache_type_k/v q8_0 makes the
+// KV cache about half the size of f16, saving hundreds of MB during long chats.
+function plainLoadOptions(lim) {
+  return { n_gpu_layers: 0, n_ctx: lim.ctx, n_batch: lim.batch, n_ubatch: lim.batch, n_threads: threadCount() };
+}
+function isKvOptionError(err) {
+  return /cache_type|kv cache|type_k|type_v|flash.?attn|flash attention|quantized.*(cache|v)/i.test(String(err?.message || err || ""));
+}
+// Tries the smallest-memory settings first (q8_0 keys and values with flash
+// attention), then q8_0 keys only, then the plain defaults, so an engine or model
+// that rejects them still opens normally.
+async function openWithMemoryOptions(run, lim) {
+  const tries = [
+    { ...plainLoadOptions(lim), cache_type_k: "q8_0", cache_type_v: "q8_0", flash_attn: true },
+    { ...plainLoadOptions(lim), cache_type_k: "q8_0", cache_type_v: "f16" },
+    plainLoadOptions(lim),
+  ];
+  for (let i = 0; i < tries.length; i += 1) {
+    try { return await run(tries[i]); }
+    catch (err) {
+      if (i === tries.length - 1 || !isKvOptionError(err)) throw err;
+    }
+  }
 }
 
 const FLAME =
@@ -399,6 +438,16 @@ function isSmallScreen() {
   return window.matchMedia("(max-width: 720px)").matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 }
 
+// iPads report a big screen but still have a touch limit on tab memory.
+function isTouchDevice() {
+  return (navigator.maxTouchPoints || 0) > 0 || "ontouchstart" in window;
+}
+
+// Rough browser RAM a model needs: the file plus KV cache and overhead.
+function browserRamGb(bytes) {
+  return Math.max(0.1, Math.round((Number(bytes) || 0) / 1e9 * 1.35 * 10) / 10);
+}
+
 // Rough memory guidance. navigator.deviceMemory is coarse (and missing in
 // Firefox/Safari), so it only ever makes us more careful, never less.
 function lowMemoryDevice() {
@@ -414,14 +463,15 @@ function threadCount() {
 // Ask before starting a download that a constrained device will struggle to
 // open. Returns true when it is fine to continue.
 function confirmHeavy(model) {
-  if (!lowMemoryDevice()) return true;
+  const bytes = Number(model.bytes) || 0;
   const mem = Number(navigator.deviceMemory) || 0;
-  const tooBig = model.bytes > 1.4e9 || (mem > 0 && mem <= 2 && model.bytes > 350e6) || (mem > 0 && mem <= 4 && model.bytes > 900e6);
+  const touch = isTouchDevice() || isSmallScreen() || (mem > 0 && mem <= 4);
+  const tooBig = bytes > 2.3e9 || (touch && bytes > 1.4e9) || (mem > 0 && mem <= 2 && bytes > 350e6) || (mem > 0 && mem <= 4 && bytes > 900e6);
   if (!tooBig) return true;
   return confirm(
-    `${model.plain || model.name} is ${formatSize(model.bytes)} and needs ${model.needs}. ` +
-    "This device may not have enough free memory to open it, and the tab can close itself without warning.\n\n" +
-    "Every model in the Best picks list is a much safer choice. Press OK to try anyway."
+    `This model needs about ${browserRamGb(bytes)} GB of browser RAM (${model.plain || model.name || "the model"} is ${formatSize(bytes)}).\n\n` +
+    "Close other tabs first, and use a Q3_K_M or IQ3_XS export when you can, to stop Safari or Chrome from reloading this page.\n\n" +
+    "Press OK to try it anyway."
   );
 }
 
@@ -509,7 +559,13 @@ async function disposeEngine() {
   const engine = state.engine;
   state.engine = null;
   if (!engine) return;
+  engine.modelId = null;
+  engine.local = null;
+  engine.limits = null;
   try { await engine.wllama.exit(); } catch { /* already released */ }
+  // Pause briefly so the browser can free the WASM memory before the next
+  // model allocates, so peak RAM doesn't double during a model swap.
+  await new Promise((resolve) => setTimeout(resolve, 80));
 }
 
 async function refreshInstalled() {
@@ -558,14 +614,8 @@ async function loadCatalogModel(model, { auto = false } = {}) {
   try {
     if (!fromCache && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
     const lim = limitFor(model.bytes);
-    await engine.wllama.loadModelFromUrl(modelUrl(model), {
-      // n_gpu_layers: 0 keeps wllama on the CPU backend — the WebGPU default
-      // is what has been crashing tabs after the download completes.
-      n_gpu_layers: 0,
-      n_ctx: lim.ctx,
-      n_batch: lim.batch,
-      n_ubatch: lim.batch,
-      n_threads: threadCount(),
+    await openWithMemoryOptions((opts) => engine.wllama.loadModelFromUrl(modelUrl(model), {
+      ...opts,
       useCache: true,
       signal: state.load.controller.signal,
       progressCallback: ({ loaded, total }) => {
@@ -575,7 +625,7 @@ async function loadCatalogModel(model, { auto = false } = {}) {
         state.load.fromCache = false;
         queuePaint(loaded, size);
       },
-    });
+    }), lim);
     engine.modelId = model.id;
     engine.limits = lim;
     rememberModel(model.id);
@@ -612,6 +662,7 @@ async function loadCatalogModel(model, { auto = false } = {}) {
 async function loadLocalFile(file) {
   if (state.busy) return;
   if (!/\.gguf$/i.test(file.name)) { setNotice("Choose a .gguf model file.", "warn"); return; }
+  if (!confirmHeavy({ plain: file.name, bytes: file.size })) return;
   closeSheet();
   await disposeEngine();
   state.busy = "loading";
@@ -620,13 +671,7 @@ async function loadLocalFile(file) {
   const engine = engineInstance();
   try {
     const lim = limitFor(file.size);
-    await engine.wllama.loadModel([file], {
-      n_gpu_layers: 0, // CPU backend, see limitFor()
-      n_ctx: lim.ctx,
-      n_batch: lim.batch,
-      n_ubatch: lim.batch,
-      n_threads: threadCount(),
-    });
+    await openWithMemoryOptions((opts) => engine.wllama.loadModel([file], opts), lim);
     engine.local = { name: file.name, bytes: file.size };
     engine.limits = lim;
     engine.modelId = null;
@@ -778,6 +823,7 @@ async function downloadToApp(url, rawName, { signal } = {}) {
 
 async function openMyModel(entry) {
   if (state.busy) return;
+  if (!confirmHeavy({ plain: `${entry.name}.gguf`, bytes: entry.bytes || 0 })) return;
   closeSheet();
   await disposeEngine();
   state.busy = "loading";
@@ -789,13 +835,7 @@ async function openMyModel(entry) {
     const handle = await dir.getFileHandle(entry.file);
     const file = await handle.getFile();
     const lim = limitFor(file.size || entry.bytes);
-    await engine.wllama.loadModel([file], {
-      n_gpu_layers: 0, // CPU backend, see limitFor()
-      n_ctx: lim.ctx,
-      n_batch: lim.batch,
-      n_ubatch: lim.batch,
-      n_threads: threadCount(),
-    });
+    await openWithMemoryOptions((opts) => engine.wllama.loadModel([file], opts), lim);
     engine.local = { name: `${entry.name}.gguf`, bytes: file.size || entry.bytes, myId: entry.id };
     engine.limits = lim;
     engine.modelId = null;
@@ -1639,7 +1679,7 @@ function renderModels() {
     tag.textContent = model.tag;
     h3.append(tag);
     const meta = make("p", "model-meta");
-    meta.textContent = `${formatSize(model.bytes)} download · needs ${model.needs}`;
+    meta.textContent = `${formatSize(model.bytes)} download · ${model.ramNote || "needs " + model.needs}`;
     const real = make("p", "model-real");
     real.textContent = `Model: ${model.name} · ${model.params} parameters`;
     titleWrap.append(h3, meta, real);

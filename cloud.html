@@ -1351,6 +1351,10 @@ select.jb-input {
 .tr-chat-input { flex: 1 1 auto; min-width: 0; resize: vertical; min-height: 52px; max-height: 160px; font-size: 16px; line-height: 1.45; }
 .tr-chat-form .btn { flex: 0 0 auto; min-height: 44px; padding-inline: 18px; }
 .tr-chat-form .btn:disabled { opacity: .5; }
+.tr-chat-side { display: grid; gap: 8px; justify-items: stretch; flex: 0 0 auto; }
+.tr-chat-compare { font-size: .78rem; line-height: 1.35; max-width: 220px; }
+.tr-chat-base .tr-chat-text { border-style: dashed; background: transparent; color: var(--t-ink-2); }
+.tr-chat-base .tr-chat-who { color: var(--t-ink-3); }
 </style>
 </head>
 <body>
@@ -1465,7 +1469,7 @@ select.jb-input {
                       <input type="radio" name="base_model" value="Qwen/Qwen2.5-0.5B-Instruct" checked>
                       <span class="tr-model-body">
                         <span class="tr-model-top"><b>Qwen2.5 0.5B</b><em class="tr-tag">Recommended</em></span>
-                        <span class="tr-model-meta">0.5B parameters &middot; GGUF about 490 MB</span>
+                        <span class="tr-model-meta" data-params="0.5B" data-gguf-mb="490">0.5B parameters &middot; GGUF about 490 MB</span>
                         <span class="tr-model-desc">Best answers for its size. A good first run.</span>
                       </span>
                       <span class="tr-radio" aria-hidden="true"></span>
@@ -1474,7 +1478,7 @@ select.jb-input {
                       <input type="radio" name="base_model" value="HuggingFaceTB/SmolLM2-360M-Instruct">
                       <span class="tr-model-body">
                         <span class="tr-model-top"><b>SmolLM2 360M</b><em class="tr-tag tr-tag-quiet">Lightest</em></span>
-                        <span class="tr-model-meta">0.36B parameters &middot; GGUF about 270 MB</span>
+                        <span class="tr-model-meta" data-params="0.36B" data-gguf-mb="270">0.36B parameters &middot; GGUF about 270 MB</span>
                         <span class="tr-model-desc">Smallest file and lightest on memory. Simple answers only.</span>
                       </span>
                       <span class="tr-radio" aria-hidden="true"></span>
@@ -1557,8 +1561,11 @@ select.jb-input {
                       <div class="jb-field">
                         <label for="jb-quant">GGUF compression</label>
                         <select class="jb-input" id="jb-quant">
-                          <option value="Q4_K_M" selected>Q4_K_M &middot; smallest</option>
-                          <option value="Q8_0">Q8_0 &middot; sharper</option>
+                          <option value="Q4_K_M" selected>Q4_K_M &middot; standard</option>
+                          <option value="Q3_K_M">Q3_K_M &middot; smallest (best for iPads)</option>
+                          <option value="IQ4_XS">IQ4_XS &middot; small &amp; sharp</option>
+                          <option value="IQ3_XS">IQ3_XS &middot; tiniest (smallest files)</option>
+                          <option value="Q8_0">Q8_0 &middot; sharper, bigger</option>
                           <option value="f16">f16 &middot; uncompressed</option>
                         </select>
                         <p class="jb-hint">Used when the export box below is ticked.</p>
@@ -1600,6 +1607,11 @@ select.jb-input {
                     <div class="jb-field">
                       <label for="jb-prompt">Test prompt</label>
                       <input class="jb-input" id="jb-prompt" type="text" maxlength="200" value="What is Kiln?" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="jb-field">
+                      <label for="jb-system">System prompt <span class="jb-opt">optional</span></label>
+                      <input class="jb-input" id="jb-system" type="text" maxlength="400" placeholder="e.g. You are a friendly support agent. Keep answers under 3 sentences." autocomplete="off">
+                      <p class="jb-hint">Added before every training example, the test prompt and the run-card chat, so small models keep the same role and style.</p>
                     </div>
                   </div>
                   <div class="tr-cfg-actions">
@@ -1684,7 +1696,10 @@ select.jb-input {
                 <ol class="tr-chat-log" id="jb-chat-log" aria-live="polite"></ol>
                 <form class="tr-chat-form" id="jb-chat-form" autocomplete="off">
                   <textarea class="jb-input tr-chat-input" id="jb-chat-input" rows="2" maxlength="1000" placeholder="Type a message&hellip;" aria-label="Message to your model"></textarea>
-                  <button class="btn btn-small btn-ember" id="jb-chat-send" type="submit">Send</button>
+                  <div class="tr-chat-side">
+                    <label class="jb-check tr-chat-compare"><input type="checkbox" id="jb-chat-compare"><span>Also show the base model (before training)</span></label>
+                    <button class="btn btn-small btn-ember" id="jb-chat-send" type="submit">Send</button>
+                  </div>
                 </form>
               </section>
 
@@ -2092,6 +2107,7 @@ const CFG_DEFAULTS = {
   learning_rate: 0.0002,
   quant_type: "Q4_K_M",
   export_gguf: true,
+  system_prompt: "",
 };
 // Phone-safe base models only: both fit on a free T4 and export a GGUF under
 // 500 MB that opens in a browser tab on a phone.
@@ -2113,6 +2129,30 @@ const MODEL_LABELS = {
 };
 // Biggest training text accepted from the Dataset box / uploaded file (same limit as Kiln Studio).
 const DATA_MAX_CHARS = 2000000;
+// GGUF compression choices and rough size factors relative to Q4_K_M.
+const QUANT_TYPES = ["Q4_K_M", "Q3_K_M", "IQ4_XS", "IQ3_XS", "Q8_0", "f16"];
+const QUANT_FACTORS = { Q4_K_M: 1, Q3_K_M: 0.76, IQ4_XS: 0.9, IQ3_XS: 0.66, Q8_0: 1.65, f16: 3 };
+// Browser RAM is a bit more than the file (KV cache + overhead): a rough guide only.
+function sizeForQuant(mb, quant) {
+  const m = Math.max(1, Math.round((Number(mb) || 0) * (QUANT_FACTORS[quant] || 1)));
+  return { mb: m, text: m >= 1000 ? (m / 1000).toFixed(1) + " GB" : m + " MB", ram: Math.round(m * 1.35 / 100) / 10 };
+}
+function selectedModelMb() {
+  const radio = form.querySelector('input[name="base_model"]:checked');
+  const meta = radio?.closest(".tr-model")?.querySelector(".tr-model-meta");
+  return Number(meta?.dataset.ggufMb) || 0;
+}
+// Rewrites every model card's size + RAM badge for the chosen compression, so the
+// effect of Q3_K_M / IQ4_XS / IQ3_XS is visible before pressing Start training.
+function updateQuantEstimates(quant) {
+  const q = QUANT_TYPES.includes(quant) ? quant : "Q4_K_M";
+  for (const span of document.querySelectorAll(".tr-model-meta[data-gguf-mb]")) {
+    const info = sizeForQuant(span.dataset.ggufMb, q);
+    const ramText = info.ram >= 1 ? "~" + info.ram.toFixed(1) + " GB" : "~" + Math.max(100, Math.round(info.ram * 1000)) + " MB";
+    const ipad = info.mb <= 1700 ? " \u00b7 fits most iPads" : "";
+    span.textContent = (span.dataset.params ? span.dataset.params + " parameters \u00b7 " : "") + "GGUF about " + info.text + " (" + q + ") \u00b7 " + ramText + " browser RAM" + ipad;
+  }
+}
 // Bigger models offered by Kiln Studio in Colab (from its /api/health `models` list).
 let EXTRA_MODELS = [];
 const allModels = () => MODELS.concat(EXTRA_MODELS.map((m) => m.id));
@@ -2131,7 +2171,7 @@ function renderExtraModels(models) {
         el("span", { class: "tr-model-top" },
           el("b", { text: MODEL_LABELS[m.id] }),
           m.tag ? el("em", { class: "tr-tag tr-tag-quiet", text: m.tag }) : null),
-        el("span", { class: "tr-model-meta", text: (m.params ? m.params + " parameters \u00b7 " : "") + "GGUF about " + (m.gguf_mb || "?") + " MB" }),
+        el("span", { class: "tr-model-meta", "data-params": m.params || "", "data-gguf-mb": String(m.gguf_mb || "") }),
         el("span", { class: "tr-model-desc", text: m.desc || "A larger model that trains in your Colab session." })),
       el("span", { class: "tr-radio", "aria-hidden": "true" }));
     box.append(label);
@@ -2767,13 +2807,14 @@ function applyConfig(cfg) {
   setRadio("data_source", c.data_source === "upload" ? "upload" : "bundled");
   setRadio("param_mode", "simple");
   $("jb-prompt").value = String(c.test_prompt || CFG_DEFAULTS.test_prompt).slice(0, 200);
+  if ($("jb-system")) $("jb-system").value = String(c.system_prompt || "").slice(0, 400);
   $("jb-title").value = String(c.title || "").slice(0, 60);
   $("jb-data-text").value = String(c.data_text || "").slice(0, DATA_MAX_CHARS);
   $("jb-epochs").value = String(Math.min(EPOCHS_MAX, Math.max(EPOCHS_MIN, Math.round(Number(c.epochs) || CFG_DEFAULTS.epochs))));
   $("jb-maxlen").value = String(Math.min(1024, Math.max(128, Math.round((Number(c.max_len) || 512) / 128) * 128)));
   setRadio("lora_r", [8, 16, 32].includes(Number(c.lora_r)) ? Number(c.lora_r) : 16);
   $("jb-lr").value = [0.0001, 0.0002, 0.0005].includes(Number(c.learning_rate)) ? String(Number(c.learning_rate)) : "0.0002";
-  $("jb-quant").value = ["Q4_K_M", "Q8_0", "f16"].includes(c.quant_type) ? c.quant_type : "Q4_K_M";
+  $("jb-quant").value = QUANT_TYPES.includes(c.quant_type) ? c.quant_type : "Q4_K_M";
   $("jb-export").checked = c.export_gguf !== false;
   syncForm();
   return { modelMissing };
@@ -2789,11 +2830,12 @@ function readConfig() {
     data_source: data && data.value === "upload" ? "upload" : "bundled",
     data_text: data && data.value === "upload" ? ($("jb-data-text")?.value || "") : "",
     test_prompt: prompt || CFG_DEFAULTS.test_prompt,
+    system_prompt: String(($("jb-system") && $("jb-system").value) || "").replace(/\s+/g, " ").trim().slice(0, 400),
     epochs: Math.round(clamp("jb-epochs", EPOCHS_MIN, EPOCHS_MAX, CFG_DEFAULTS.epochs)),
     max_len: Math.round(clamp("jb-maxlen", 128, 1024, 512) / 128) * 128,
     lora_r: rank && [8, 16, 32].includes(Number(rank.value)) ? Number(rank.value) : 16,
     learning_rate: [0.0001, 0.0002, 0.0005].includes(Number($("jb-lr").value)) ? Number($("jb-lr").value) : 0.0002,
-    quant_type: ["Q4_K_M", "Q8_0", "f16"].includes($("jb-quant").value) ? $("jb-quant").value : "Q4_K_M",
+    quant_type: QUANT_TYPES.includes($("jb-quant").value) ? $("jb-quant").value : "Q4_K_M",
     export_gguf: !!$("jb-export").checked,
   };
 }
@@ -2824,13 +2866,15 @@ function syncForm() {
   form.dataset.mode = mode;
   form.dataset.data = data;
   const c = readConfig();
+  updateQuantEstimates(c.quant_type);
   const modelText = MODEL_LABELS[c.base_model] || c.base_model;
   const upload = c.data_source === "upload";
   const rows = upload ? countExamples($("jb-data-text")?.value || "") : BUNDLED_ROWS;
   // Kiln Studio trains with a batch of 4 and holds back about 1/7 for checking.
   const trainRows = Math.max(1, rows - (rows >= 4 ? Math.max(1, Math.floor(rows / 7)) : 0));
   const steps = Math.max(1, Math.ceil(trainRows / 4)) * c.epochs;
-  const outText = c.export_gguf ? `kiln_model.gguf (${c.quant_type})` : "kiln_adapter.zip only";
+  const sizeInfo = sizeForQuant(selectedModelMb(), c.quant_type);
+  const outText = c.export_gguf ? `kiln_model.gguf (${c.quant_type} \u00b7 about ${sizeInfo.text})` : "kiln_adapter.zip only";
   const set = (id, text) => { const n = $(id); if (n) n.textContent = text; };
   /* Run preview rail */
   set("jb-pv-title", modelText);
@@ -2900,7 +2944,7 @@ $("jb-settings-file").addEventListener("change", async (event) => {
   }
   let data = null;
   try { data = JSON.parse(await file.text()); } catch { data = null; }
-  const keys = ["base_model", "data_source", "epochs", "learning_rate", "lora_r", "max_len", "quant_type", "test_prompt", "data_text", "export_gguf", "title"];
+  const keys = ["base_model", "data_source", "epochs", "learning_rate", "lora_r", "max_len", "quant_type", "test_prompt", "system_prompt", "data_text", "export_gguf", "title"];
   if (!data || typeof data !== "object" || Array.isArray(data) || !keys.some((k) => k in data)) {
     settingsNote("Could not read that file. Choose a kiln_settings.json saved from this page.", "bad");
     return;
@@ -2908,7 +2952,7 @@ $("jb-settings-file").addEventListener("change", async (event) => {
   const savedTitle = typeof data.title === "string" ? data.title.slice(0, 60) : "";
   const { modelMissing } = applyConfig({
     base_model: data.base_model, data_source: data.data_source, data_text: data.data_text,
-    test_prompt: data.test_prompt, epochs: data.epochs, max_len: data.max_len, lora_r: data.lora_r,
+    test_prompt: data.test_prompt, system_prompt: data.system_prompt, epochs: data.epochs, max_len: data.max_len, lora_r: data.lora_r,
     learning_rate: data.learning_rate, quant_type: data.quant_type, export_gguf: data.export_gguf,
     title: savedTitle,
   });
@@ -3432,12 +3476,22 @@ function renderChat(entry, job, studioJob) {
   if (!show) return;
   const modelName = modelLabel(entry.model || (job.config && job.config.base_model)) || "your model";
   $("jb-chat-title").textContent = "Chat with " + modelName;
+  // System prompt reminder: this chat adds the run's system prompt, but Kiln Chat uses its own.
+  const chatNote = $("jb-chat-note");
+  if (chatNote) {
+    const sp = job.config && job.config.system_prompt ? String(job.config.system_prompt) : "";
+    chatNote.textContent = "Ask the model you just trained. It runs in your Colab session; the first reply takes a few seconds while the model loads."
+      + (sp ? ` Trained with the system prompt \u201c${sp}\u201d: this chat adds it for you, but Kiln Chat and other chat apps use their own system prompt, so answers there may differ \u2014 keep this text for them.` : "");
+  }
   const log = $("jb-chat-log");
   const msgs = Array.isArray(entry.chat) ? entry.chat : [];
   log.textContent = "";
   for (const m of msgs) {
-    const who = m.role === "user" ? "You" : m.role === "error" ? "Could not answer" : modelName;
-    log.append(el("li", { class: "tr-chat-msg tr-chat-" + (m.role === "user" ? "user" : m.role === "error" ? "error" : "model") },
+    const isBase = m.role === "base";
+    const who = m.role === "user" ? "You" : m.role === "error" ? "Could not answer"
+      : isBase ? modelName + " \u2014 base model (before training)" : modelName;
+    const kind = m.role === "user" ? "user" : m.role === "error" ? "error" : isBase ? "base" : "model";
+    log.append(el("li", { class: "tr-chat-msg tr-chat-" + kind },
       el("span", { class: "tr-chat-who", text: who }),
       el("span", { class: "tr-chat-text", text: m.text })));
   }
@@ -3472,10 +3526,14 @@ async function sendChat() {
   entry.chatShown = -1;
   renderAll();
   const base = entry.apiBase || API;
-  const res = await api("POST", `/api/jobs/${entry.id}/chat?token=${encodeURIComponent(entry.ownerToken)}`, undefined, { message }, base);
+  // "Also show the base model": run the same prompt without the adapter (side by side).
+  const compare = !!($("jb-chat-compare") && $("jb-chat-compare").checked);
+  const res = await api("POST", `/api/jobs/${entry.id}/chat?token=${encodeURIComponent(entry.ownerToken)}`, undefined,
+    compare ? { message, compare: true } : { message }, base);
   entry.chatBusy = false;
   if (res.status === 200 && res.data && res.data.ok) {
     entry.chat.push({ role: "model", text: String(res.data.answer || "") });
+    if (res.data.base_answer) entry.chat.push({ role: "base", text: String(res.data.base_answer) });
   } else {
     entry.chat.push({ role: "error", text: res.network
       ? "Could not reach your Colab session. Check that it is still running, then try again."
