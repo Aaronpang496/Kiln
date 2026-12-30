@@ -1212,6 +1212,10 @@ select.jb-input {
 .jb-stat b { font-family: var(--mono); font-size: .9rem; font-weight: 600; color: var(--t-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tr-gpu-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .tr-gpu-stats .jb-stat b { font-size: 1.02rem; }
+#jb-session-card .tr-gpu-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tr-session-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0 2px; }
+.tr-session-row label { font-size: .8rem; color: var(--t-ink-3); }
+.tr-session-row select { width: auto; min-width: 140px; max-width: 100%; }
 .jb-chart-wrap { width: 100%; height: 200px; border-radius: 13px; border: 1px solid var(--t-line); background: var(--t-inset); overflow: hidden; }
 .jb-chart-wrap canvas { display: block; width: 100%; height: 100%; }
 
@@ -1716,6 +1720,30 @@ select.jb-input {
                 <p class="jb-hint">Live from <code>nvidia-smi</code> in your Colab session, refreshed with the run every few seconds. It shows &ndash; when the GPU is busy or the driver does not report a value.</p>
               </section>
 
+              <section class="jb-card tr-card" id="jb-session-card" aria-labelledby="jb-session-title" hidden>
+                <div class="jb-block-head">
+                  <h4 id="jb-session-title">Colab session clock</h4>
+                  <span class="jb-phase" id="jb-session-phase">estimate</span>
+                </div>
+                <div class="tr-gpu-stats">
+                  <div class="jb-stat"><span>Started</span><b id="jb-session-started">&ndash;</b></div>
+                  <div class="jb-stat"><span>Running for</span><b id="jb-session-age">&ndash;</b></div>
+                  <div class="jb-stat"><span>Probably left</span><b id="jb-session-left">&ndash;</b></div>
+                </div>
+                <div class="tr-session-row">
+                  <label for="jb-session-min">My Colab session usually lasts about</label>
+                  <select class="jb-input" id="jb-session-min">
+                    <option value="15">15 minutes</option>
+                    <option value="30">30 minutes</option>
+                    <option value="60">1 hour</option>
+                    <option value="180">3 hours</option>
+                    <option value="720">12 hours</option>
+                  </select>
+                </div>
+                <p class="jb-hint" id="jb-session-assume"></p>
+                <p class="jb-hint">Kiln&rsquo;s own estimate, not a promise: free Colab ends a session about 12 hours after it starts and can drop it much sooner &mdash; 15 to 30 minutes is common. Pick the shortest time your Colab usually lasts. While a run trains, Kiln compares its measured speed with the time left: if the rest of the run would not fit (leaving room to save the adapter and export the GGUF), the run shortens itself, finishes early at the step it reached, and says so in its log and result.</p>
+              </section>
+
               <section class="jb-card tr-card" aria-labelledby="jb-loss-title">
                 <div class="jb-block-head">
                   <h4 id="jb-loss-title">Training loss</h4>
@@ -1788,8 +1816,9 @@ select.jb-input {
             <details class="jb-fold tr-notes">
               <summary>Good to know</summary>
               <div class="jb-fold-body">
-                <p><strong>Training runs on a free GPU, not in this browser tab.</strong> With <strong>Kiln Studio</strong> (the link printed by <code>kiln_studio.ipynb</code> in Colab) the run happens inside your Colab session: you can close or reload this page and reopen it from the same link while that Colab tab stays open, and closing the Colab tab stops the studio and any run. Background <strong>Kaggle</strong> runs keep going after you close everything.</p>
+                <p><strong>Training runs on a free GPU, not in this browser tab.</strong> With <strong>Kiln Studio</strong> (the link printed by <code>kiln_studio.ipynb</code> in Colab) the run happens inside your Colab session: you can close or reload this page and reopen it from the same link while the Colab session is running. Closing the Colab tab only disconnects your browser: Colab usually keeps the session and any run going in the background for a while, then ends it, so the link can keep working for a time. <strong>Runtime → Stop session</strong> ends the studio and any run straight away. Background <strong>Kaggle</strong> runs keep going after you close everything.</p>
                 <p><strong>Kiln Studio runs one job at a time.</strong> A new run waits in the queue until the one before it finishes. When it finishes, download <code>kiln_model.gguf</code> under Files and open it in Chat with <strong>GGUF file</strong>; files download straight from your Colab session.</p>
+                <p><strong>Long runs and the Colab session clock.</strong> The Current Run tab shows how long the Colab session has been running and roughly how much time is probably left &mdash; an estimate only, because free Colab ends a session about 12 hours after it starts and often drops it much sooner (15 to 30 minutes is common). To keep a long run from being lost, Kiln plans for a session length you choose: <strong>My Colab session usually lasts about</strong> on the session clock card, or the <code>SESSION_MINUTES</code> field at the top of the notebook&rsquo;s Start cell. The page remembers your choice in this browser and applies it to every new session; the default is 30 minutes. Kiln keeps extra time free for the test prompt, the adapter zip and the GGUF export. If the run&rsquo;s measured pace says the remaining steps would not fit, it shortens the run (whole epochs at a time when possible), stops at the step reached, and still saves <code>kiln_adapter.zip</code> and exports <code>kiln_model.gguf</code>. The log, the result line and the step count on the run card say when this happened. A run can still be cut off if Colab ends the session sooner than usual, so save a finished model to Chat or download it soon after it finishes.</p>
                 <p><strong>Run again</strong> repeats a finished or cancelled Studio run from the start. Background runs can resume from their newest checkpoint: the LoRA adapter weights plus the epoch and step reached are restored (optimizer state and the learning-rate schedule start fresh).</p>
                 <p><strong>Your run list lives in this browser only.</strong> Clearing site data hides your runs and the Studio link/key from this page. Each run gets its own private token, so runs are never listed publicly. The Studio link carries a private session key &mdash; don&rsquo;t share it while the Colab runtime is on.</p>
                 <p><strong>Background (Kaggle) runs:</strong> files over 24 MB need the training server&rsquo;s R2 storage bucket; without it they are refused with a clear message.</p>
@@ -1999,6 +2028,7 @@ if (colabLinks.length && repoReady) {
 const JOBS_KEY = "kiln.jobs.v1";
 const SERVER_STORE = "kiln.jobs.server.v1";
 const KEY_STORE = "kiln.jobs.key.v1";
+const SESSION_MIN_KEY = "kiln.session.minutes.v1";   // how long the user's Colab session usually lasts (minutes)
 const POLL_MS = 4000;
 // Built-in training server. It is the published address of this same Kiln site;
 // edit this one line if the project is published under a different link.
@@ -2042,7 +2072,9 @@ let serverOk = false;      // true when the chosen base answered /api/health as 
 let serverKaggle = false;  // true when that Worker also has KAGGLE_USERNAME + KAGGLE_KEY
 let serverRuntime = "";    // "colab" when connected to Kiln Studio inside Colab/Kaggle, else "worker"
 let serverGpu = "";        // GPU name reported by Kiln Studio, e.g. "Tesla T4"
+let serverSession = null;  // Kiln Studio's session clock: {started, age_s, budget_s, estimate_end_ms}
 let studioKey = loadStore(KEY_STORE);
+let sessionMinutesSaved = Number(loadStore(SESSION_MIN_KEY)) || 0;   // 0 = not chosen yet: use the studio's own setting
 
 const CFG_DEFAULTS = {
   base_model: "Qwen/Qwen2.5-0.5B-Instruct",
@@ -2472,6 +2504,19 @@ async function api(method, path, token, body, base) {
   try { data = text ? JSON.parse(text) : null; } catch { /* HTML error page from a static host */ }
   return { status: res.status, data, text };
 }
+/* Tells the studio how long this user's Colab session usually lasts (minutes). The
+   studio uses it for its session clock and for stopping a run early before the session
+   ends; it takes effect from the next training step, re-expanding a run if raised. */
+async function pushSessionMinutes(minutes, quiet) {
+  const res = await api("POST", "/api/session", null, { minutes });
+  if (res && res.status === 200 && res.data && res.data.session && typeof res.data.session === "object") {
+    serverSession = res.data.session;
+    renderAll();
+    return true;
+  }
+  if (!quiet) detailMsg("Could not change the session length on the Colab server" + (res && res.data && res.data.error ? ": " + res.data.error : "."), "bad");
+  return false;
+}
 /* Returns the health reply when `base` is a Kiln jobs Worker, otherwise null. */
 async function probeServer(base) {
   if (!base) return null;
@@ -2522,7 +2567,7 @@ function updateStartNote(custom) {
   btn.disabled = !serverOk;
   if (custom) { note.textContent = custom; return; }
   if (serverOk && serverRuntime === "colab") {
-    note.textContent = "Runs inside your Colab session on its GPU. Keep the Colab tab open while it trains \u2014 you can close this page and come back through the same link.";
+    note.textContent = "Runs inside your Colab session on its GPU. Keep the Colab tab open while it trains \u2014 you can close this page and come back through the same link. If a long run would not finish before the session\u2019s time is probably up, it stops itself early and still saves and exports the model.";
   } else if (serverOk && serverKaggle) {
     note.textContent = "Runs on a free Kaggle GPU in the background \u2014 no notebook to open, and you can close this tab.";
   } else if (serverOk) {
@@ -2558,6 +2603,8 @@ async function refreshServerNote() {
     serverKaggle = !!ok.kaggle;
     serverRuntime = ok.runtime === "colab" ? "colab" : "worker";
     serverGpu = serverRuntime === "colab" && typeof ok.gpu === "string" ? ok.gpu : "";
+    serverSession = serverRuntime === "colab" && ok.session && typeof ok.session === "object" ? ok.session : null;
+    if (serverSession && sessionMinutesSaved) await pushSessionMinutes(sessionMinutesSaved, true);
     // A studio link that answered stays saved; falling back to another server forgets a dead link/key.
     if (saved && used !== saved) { saveStore(SERVER_STORE, ""); saveStore(KEY_STORE, ""); studioKey = ""; }
     else if (serverRuntime !== "colab" && studioKey && !saved) { saveStore(KEY_STORE, ""); studioKey = ""; }
@@ -2568,7 +2615,7 @@ async function refreshServerNote() {
       ? "Connected to Kiln Studio in Colab" + (ok.gpu ? " (" + ok.gpu + ")" : "") + "."
       : "Connected to the training server, so runs, live progress, checkpoints and files all work here.";
   } else {
-    serverOk = false; serverKaggle = false; serverRuntime = ""; serverGpu = "";
+    serverOk = false; serverKaggle = false; serverRuntime = ""; serverGpu = ""; serverSession = null;
     renderExtraModels([]);
     box.hidden = false; box.dataset.state = "todo";
     note.textContent = saved
@@ -2959,6 +3006,43 @@ function stateOf(entry) {
 function modelLabel(id) {
   return MODEL_LABELS[id] || (id ? String(id).split("/").pop() : "");
 }
+function fmtDur(ms) {
+  const m = Math.max(0, Math.round(ms / 60000));
+  if (m < 60) return m + " min";
+  const h = Math.floor(m / 60), r = m % 60;
+  return h + " h" + (r ? " " + r + " min" : "");
+}
+/* Colab session clock: shown under Current Run for a Kiln Studio session. It is
+   an estimate (free Colab ends a session about 12 hours after it starts, and can
+   stop it sooner); the studio also stops a run early if it would not fit. */
+function renderSession(entry) {
+  const card = $("jb-session-card");
+  if (!card) return;
+  const s = (entry && entry.session) || serverSession;
+  const ok = s && Number.isFinite(Number(s.started)) && Number.isFinite(Number(s.estimate_end_ms));
+  card.hidden = !ok;
+  if (!ok) return;
+  const now = Date.now();
+  const age = Math.max(0, now - Number(s.started));
+  const left = Number(s.estimate_end_ms) - now;
+  $("jb-session-started").textContent = new Date(Number(s.started)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  $("jb-session-age").textContent = fmtDur(age);
+  $("jb-session-left").textContent = left <= 0 ? "about 0 min" : "about " + fmtDur(left);
+  const mins = Math.max(1, Math.round((Number(s.budget_s) || 1800) / 60));
+  const choices = [15, 30, 60, 180, 720];
+  const sel = $("jb-session-min");
+  if (sel) sel.value = String(choices.includes(mins) ? mins : choices.reduce((a, b) => (Math.abs(b - mins) < Math.abs(a - mins) ? b : a), 720));
+  const assume = $("jb-session-assume");
+  if (assume) assume.textContent = "Kiln plans for about " + fmtDur(mins * 60000) + " (minus export time). Choose the shortest time your Colab usually lasts \u2014 your choice is remembered in this browser and sent to the Colab session automatically.";
+}
+$("jb-session-min").addEventListener("change", async (event) => {
+  const mins = Number(event.target.value) || 30;
+  sessionMinutesSaved = mins;
+  saveStore(SESSION_MIN_KEY, String(mins));
+  const ok = await pushSessionMinutes(mins, true);
+  if (!ok) detailMsg("Could not change the session length on the Colab server. Check that the session is still running, then try again.", "bad");
+  else detailMsg("");
+});
 function renderList() {
   const list = $("jb-items");
   list.textContent = "";
@@ -3015,6 +3099,7 @@ async function refreshEntry(entry) {
     entry.cache = res.data.job;
     // Kiln Studio also sends live GPU numbers with the job; the Worker does not.
     entry.gpu = res.data.gpu && typeof res.data.gpu === "object" ? res.data.gpu : null;
+    entry.session = res.data.session && typeof res.data.session === "object" ? res.data.session : null;
     entry.missing = false;
     entry.forbidden = false;
     entry.lastOk = Date.now();
@@ -3107,6 +3192,7 @@ function renderDetail(entry) {
         ? "This browser's token for the run was not accepted by the server."
         : "Loading the run from the server\u2026";
     $("jb-chat-card").hidden = true;
+    renderSession(null);
     return;
   }
 
@@ -3209,6 +3295,7 @@ function renderDetail(entry) {
   }
 
   renderChart(job.metrics || []);
+  renderSession(entry);
 
   /* chat with the trained model (Kiln Studio in Colab only, once the run is complete) */
   renderChat(entry, job, studioJob);
