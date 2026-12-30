@@ -952,6 +952,9 @@ table.data { width: 100%; min-width: 620px; border-collapse: collapse; font-size
 .jb-server[data-state="bad"] #jb-server-note { color: hsl(345 95% 86%); }
 .jb-server[data-state="todo"] { border-color: hsl(36 90% 62% / .34); }
 .jb-server[data-state="bad"] { border-color: hsl(345 85% 66% / .4); }
+.jb-server[data-state="ready"] { border-color: hsl(162 62% 52% / .3); }
+.jb-server[data-state="ready"] #jb-server-note { color: var(--t-mint-2); }
+.jb-server-row[hidden] { display: none; }
 
 /* ---------- configure form ---------- */
 .jb-create { display: grid; gap: 0; min-width: 0; }
@@ -1234,6 +1237,11 @@ select.jb-input {
 .jb-file-actions { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
 .jb-file-keep { border-color: hsl(42 92% 62% / .45); background: hsl(42 92% 58% / .12); color: #ffd98a; }
 .jb-file-keep:hover { background: #ffd98a; color: #2a1d0e; }
+.jb-file-keep[aria-busy="true"] { opacity: .7; pointer-events: none; }
+.jb-file-backup { border-color: hsl(162 62% 52% / .3); }
+.jb-file-note { flex: 1 1 100%; font-size: .76rem; line-height: 1.45; color: var(--t-ink-3); }
+.jb-file-note[data-tone="ok"] { color: var(--t-mint-2); }
+.jb-file-note[data-tone="bad"] { color: hsl(345 95% 86%); }
 @media (max-width: 560px) {
   .jb-files li { flex-wrap: wrap; }
   .jb-file-actions { width: 100%; justify-content: flex-start; }
@@ -1291,6 +1299,7 @@ select.jb-input {
 .jb-dot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--t-ink-3); }
 .jb-dot[data-state="running"]::before { background: var(--t-mint); box-shadow: 0 0 8px var(--t-mint); animation: tr-pulse 1.2s ease-in-out infinite; }
 .jb-dot[data-state="queued"]::before, .jb-dot[data-state="interrupted"]::before { background: var(--t-amber); }
+.jb-dot[data-state="stopped"]::before { background: var(--t-ink-3); }
 .jb-dot[data-state="completed"]::before { background: var(--t-mint); box-shadow: 0 0 8px var(--t-mint); }
 .jb-dot[data-state="failed"]::before { background: var(--t-rose); }
 .jb-item-hide { width: 32px; height: 32px; border-radius: 9px; border: 0; background: transparent; color: var(--t-ink-3); font-size: 1.05rem; line-height: 1; cursor: pointer; }
@@ -1434,6 +1443,10 @@ select.jb-input {
             <div class="jb-server" id="jb-server" data-state="" hidden>
               <div class="jb-server-main">
                 <p class="jb-hint" id="jb-server-note" role="status">Checking the training server&hellip;</p>
+                <div class="jb-server-row" id="jb-studio-row" hidden>
+                  <input class="jb-input" id="jb-studio-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your Colab tunnel URL (https://&hellip;)" aria-label="Colab tunnel URL">
+                  <button class="btn btn-small" id="jb-studio-connect" type="button">Connect</button>
+                </div>
               </div>
             </div>
 
@@ -2070,20 +2083,31 @@ function loadStore(key) {
 function saveStore(key, value) {
   try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch { /* private window */ }
 }
+// Pull a studio key out of a pasted tunnel link when it has one (?key=… inside the URL).
+function keyFromLink(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  for (const candidate of [raw, "https://" + raw]) {
+    try { return (new URL(candidate).searchParams.get("key") || "").trim(); } catch { /* try the next form */ }
+  }
+  return "";
+}
 // A link from Kiln Studio in Colab looks like one of
-//   cloud.html?server=https://….trycloudflare.com&key=<session key>   (published copy of this page)
-//   https://….trycloudflare.com/?key=<session key>                     (page served by Colab itself)
+//   cloud.html?server=https://….pinggy-free.link&key=<session key>   (published copy of this page)
+//   https://….pinggy-free.link/?key=<session key>                     (page served by Colab itself)
 // Either way it connects (and is remembered) with nothing to paste; the key stays out of the address bar.
+// A hand-pasted tunnel link works too: ?studio=https://….pinggy-free.link (with or without ?key=…).
 {
   const p = new URLSearchParams(location.search);
-  const linkServer = normalizeServer(p.get("server"));
-  const linkKey = (p.get("key") || "").trim();
+  const studioParam = p.get("studio") || "";
+  const linkServer = normalizeServer(p.get("server") || studioParam);
+  const linkKey = (p.get("key") || "").trim() || keyFromLink(studioParam);
   // A key without a server means "this page's own address is the studio": forget any older saved server.
   if (linkServer) saveStore(SERVER_STORE, linkServer);
   else if (linkKey) saveStore(SERVER_STORE, "");
   if (linkServer || linkKey) {
     saveStore(KEY_STORE, linkKey);
-    p.delete("server"); p.delete("key");
+    p.delete("server"); p.delete("key"); p.delete("studio");
     const qs = p.toString();
     try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch { /* old browser */ }
   }
@@ -2096,9 +2120,13 @@ let serverGpu = "";        // GPU name reported by Kiln Studio, e.g. "Tesla T4"
 let serverSession = null;  // Kiln Studio's session clock: {started, age_s, budget_s, estimate_end_ms}
 let studioKey = loadStore(KEY_STORE);
 let sessionMinutesSaved = Number(loadStore(SESSION_MIN_KEY)) || 0;   // 0 = not chosen yet: use the studio's own setting
-// True when this page itself was served by Kiln Studio through its fresh trycloudflare link:
-// then a failed health check means "still starting / just dropped", never "no notebook".
-const IS_STUDIO_PAGE = /\.trycloudflare\.com$/i.test(location.hostname);
+// True when this page itself was served by Kiln Studio through its fresh tunnel link
+// (pinggy or trycloudflare): then a failed health check means "still starting / just
+// dropped", never "no notebook". The published GitHub Pages copy is never a studio page.
+const IS_STUDIO_PAGE = /(?:^|\.)(?:trycloudflare\.com|pinggy-free\.link|pinggy\.net|pinggy\.link|loca\.lt|lhr\.life)$/i.test(location.hostname);
+// True on the published static copy (GitHub Pages), which has no Python server of its own:
+// there, "not connected yet" is a normal starting point, not an error.
+const IS_PUBLIC_SITE = /(?:^|\.)github\.io$/i.test(location.hostname);
 let serverProbing = false;   // a health check is already running
 let serverProbeTimer = null; // retry while the server has not answered yet
 
@@ -2188,7 +2216,7 @@ function renderExtraModels(models) {
   syncForm();
   renderExamples();
 }
-const STATE_TONE = { queued: "warn", running: "run", interrupted: "warn", completed: "ok", failed: "bad", cancelled: "muted" };
+const STATE_TONE = { queued: "warn", running: "run", stopped: "muted", interrupted: "warn", completed: "ok", failed: "bad", cancelled: "muted" };
 const CAN_RESUME = ["interrupted", "failed", "cancelled"];
 
 const $ = (id) => document.getElementById(id);
@@ -2586,6 +2614,7 @@ const FIRST_WAITING_DESC = 'Training runs on a free GPU in Google Colab, not in 
 const FIRST_COLAB_DESC = 'This page is being served by your Colab session, so the GPU is ready. Pick a model and data, check the Run preview, and press <strong>Start training</strong> below. Keep the Colab tab open while it runs. When a run finishes, press <strong>Save to Chat</strong> next to kiln_model.gguf to keep the model in Kiln without Colab.';
 const FIRST_SERVER_KAGGLE_DESC = 'This page is connected to the training server and runs go to a free Kaggle GPU in the background. Pick a model and data and press <strong>Start training</strong> below &mdash; there is no notebook to open.';
 const FIRST_SERVER_MANUAL_DESC = 'This page is connected to the training server, but no Kaggle keys are saved, so you start the notebook yourself with the copy-paste block shown after pressing <strong>Start training</strong> below.';
+const FIRST_PUBLIC_DESC = 'You are on the published Kiln site, so Chat works right away. Training runs on a free GPU in Google Colab, not in this page: open <code>kiln_studio.ipynb</code> in Colab, press <strong>Run all</strong>, and tap the <strong>Open Kiln Train</strong> link it prints &mdash; it connects by itself. Already have a Colab tunnel link? Paste it into the connection box above.';
 function updateFirstBanner() {
   const box = $("tr-first");
   if (!box) return;
@@ -2606,6 +2635,12 @@ function updateFirstBanner() {
     title.textContent = "Connected to the training server";
     desc.innerHTML = serverKaggle ? FIRST_SERVER_KAGGLE_DESC : FIRST_SERVER_MANUAL_DESC;
     actions.hidden = true;
+  } else if (IS_PUBLIC_SITE) {
+    box.dataset.state = "waiting";
+    num.textContent = "1";
+    title.textContent = "Ready to connect: start the free Colab GPU";
+    desc.innerHTML = FIRST_PUBLIC_DESC;
+    actions.hidden = false;
   } else {
     box.dataset.state = "waiting";
     num.textContent = "1";
@@ -2626,6 +2661,8 @@ function updateStartNote(custom) {
     note.textContent = "Runs on a free Kaggle GPU in the background \u2014 no notebook to open, and you can close this tab.";
   } else if (serverOk) {
     note.textContent = "The server is connected but has no Kaggle keys saved, so you start the notebook yourself with the copy-paste block shown after pressing Start training.";
+  } else if (IS_PUBLIC_SITE) {
+    note.textContent = "Ready to connect. Open kiln_studio.ipynb in Colab and press Run all, then open its Open Kiln Train link (or paste the tunnel link in the box above) to start a run.";
   } else {
     note.textContent = "Not connected to a training server. Open the link printed by the Colab notebook (or the published Kiln site) to start a run \u2014 there is nothing to paste here.";
   }
@@ -2695,15 +2732,24 @@ async function connectServer(ok, used, saved) {
 async function disconnectServer(saved, retrying) {
   const note = $("jb-server-note");
   const box = $("jb-server");
+  const row = $("jb-studio-row");
   serverOk = false; serverKaggle = false; serverRuntime = ""; serverGpu = ""; serverSession = null;
   renderExtraModels([]);
-  box.hidden = false; box.dataset.state = "todo";
-  if (saved || IS_STUDIO_PAGE) {
+  box.hidden = false;
+  // The paste-a-tunnel-link box is for pages that are not themselves served by Colab.
+  if (row) row.hidden = IS_STUDIO_PAGE;
+  if (IS_PUBLIC_SITE && !saved) {
+    // Published site with no Colab link yet: a calm "ready to connect" card, not an error.
+    box.dataset.state = "ready";
+    note.textContent = "Ready to connect. Open kiln_studio.ipynb in Colab and press Run all, then tap the Open Kiln Train link it prints \u2014 it connects by itself. Already have a Colab tunnel link? Paste it below and press Connect. Chat and saved models keep working without a server.";
+  } else if (saved || IS_STUDIO_PAGE) {
+    box.dataset.state = "todo";
     note.textContent = retrying
       ? "Still trying to reach your Colab session\u2026 A fresh link can take a moment before it answers, so Kiln keeps trying by itself."
-      : "Your Colab Studio link is not answering yet. A fresh Cloudflare link can take a few seconds to start working, and Kiln keeps trying by itself \u2014 wait about 10 seconds and reload the page if it says the server was not found. If it still does not open, the Colab session has probably stopped: press Run all again for a new link.";
+      : "Your Colab Studio link is not answering yet. A fresh tunnel link can take a few seconds to start working, and Kiln keeps trying by itself \u2014 wait about 10 seconds and reload the page if it says the server is not connected yet. If the session stopped, start a new one and paste its fresh link below.";
   } else {
-    note.textContent = "Not connected to a training server. Open kiln_studio.ipynb in Colab, press Run all, and tap the Open Kiln Train link it prints \u2014 it connects by itself. Chat and saved models keep working without Colab.";
+    box.dataset.state = "todo";
+    note.textContent = "Not connected to a training server. Open kiln_studio.ipynb in Colab, press Run all, and tap the Open Kiln Train link it prints \u2014 it connects by itself. Chat and saved models keep working without a server.";
   }
   updateStartNote();
 }
@@ -3084,6 +3130,8 @@ form.addEventListener("submit", async (event) => {
     runner,
     runtime: isStudio ? "colab" : "",
     createdAt: Date.now(),
+    lastOk: Date.now(),
+    offline: false,
     cache: d.job || null,
     logChunks: -1,
     logText: "",
@@ -3109,8 +3157,21 @@ form.addEventListener("submit", async (event) => {
 });
 
 /* ------------------------------------------------------------------ run list */
+// A run whose last known state was queued/running only counts as live while the
+// training server keeps answering for it. Once the server stops answering (Colab
+// session ended, tunnel gone, run forgotten), the app shows it as stopped instead
+// of keeping a stale "running" label forever.
+const STALE_MS = 90000;
+let pageVisibleAt = Date.now();
+function runIsLive(entry) {
+  if (entry.offline || entry.missing || entry.forbidden) return false;
+  const seen = Math.max(Number(entry.lastOk) || 0, pageVisibleAt);
+  return Date.now() - seen <= STALE_MS;
+}
 function stateOf(entry) {
-  return entry.cache ? entry.cache.state : "queued";
+  const raw = entry.cache ? entry.cache.state : "queued";
+  if ((raw === "queued" || raw === "running") && !runIsLive(entry)) return "stopped";
+  return raw;
 }
 function modelLabel(id) {
   return MODEL_LABELS[id] || (id ? String(id).split("/").pop() : "");
@@ -3211,6 +3272,7 @@ async function refreshEntry(entry) {
     entry.session = res.data.session && typeof res.data.session === "object" ? res.data.session : null;
     entry.missing = false;
     entry.forbidden = false;
+    entry.offline = false;
     entry.lastOk = Date.now();
     globalMsg("");
   } else if (res.network) {
@@ -3255,6 +3317,7 @@ async function refreshAll(manual) {
 setInterval(() => { if (!document.hidden) refreshAll(false); }, POLL_MS);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
+  pageVisibleAt = Date.now();
   refreshAll(false);
   if (!serverOk) refreshServerNote(true);
 });
@@ -3270,9 +3333,9 @@ $("jb-chat-form").addEventListener("submit", (event) => {
 });
 
 /* -------------------------------------------------------------------- detail */
-function stateLabel(job) {
-  if (job.state === "running" && job.cancel_requested) return "cancelling";
-  return job.state;
+function stateLabel(job, state) {
+  if (state === "running" && job.cancel_requested) return "cancelling";
+  return state || job.state;
 }
 function renderAll() {
   renderList();
@@ -3310,9 +3373,9 @@ function renderDetail(entry) {
     return;
   }
 
-  const state = job.state;
+  const state = stateOf(entry);
   $("jb-d-state").dataset.tone = STATE_TONE[state] || "warn";
-  $("jb-d-state-text").textContent = stateLabel(job);
+  $("jb-d-state-text").textContent = stateLabel(job, state);
   const studioJob = !!(job.runner_info && job.runner_info.runtime === "colab");
   $("jb-d-runner-text").textContent = studioJob ? "Colab GPU" : job.runner === "kaggle" ? "Kaggle GPU" : "Notebook run";
   const beat = fmtAgo(job.last_heartbeat);
@@ -3349,6 +3412,9 @@ function renderDetail(entry) {
   } else if (state === "failed") {
     tone = "bad";
     text = "The run reported an error: " + (job.error || "no details") + (job.checkpoints && job.checkpoints.length ? " Resume will restore the newest checkpoint." : "");
+  } else if (state === "stopped") {
+    tone = "warn";
+    text = "This run is no longer marked as running: the training server has not answered for it recently (your Colab session has probably stopped). If the session is back, press Refresh \u2014 a run that is still going shows as running again; otherwise start a new run to repeat it. Any model you already saved to Chat stays in Kiln.";
   } else if (state === "interrupted") {
     tone = "warn";
     text = "The run went quiet for longer than the check-in timeout and was marked interrupted." + (job.checkpoints && job.checkpoints.length ? " Press Resume, then run the notebook again: it continues from checkpoint " + job.checkpoints[job.checkpoints.length - 1].id + "." : " No checkpoint was saved yet, so Resume starts the run over.");
@@ -3382,7 +3448,7 @@ function renderDetail(entry) {
   track.setAttribute("aria-valuenow", String(Math.round(pct)));
   $("jb-d-fill").style.width = busy && !completed ? "" : pct + "%";
   $("jb-d-pct").textContent = busy && !completed ? "\u2026" : Math.round(pct) + "%";
-  $("jb-d-phase").textContent = p.phase || (state === "queued" ? "waiting for a GPU" : state);
+  $("jb-d-phase").textContent = state === "stopped" ? "stopped updating" : (p.phase || (state === "queued" ? "waiting for a GPU" : state));
   $("jb-d-step").textContent = step === null ? "\u2013" : step + (total ? " / " + total : "");
   $("jb-d-epoch").textContent = p.epoch !== undefined && p.epoch !== null ? p.epoch + (p.total_epochs ? " / " + p.total_epochs : "") : "\u2013";
   $("jb-d-loss").textContent = fmtNum(p.loss, 4) ?? "\u2013";
@@ -3429,14 +3495,20 @@ function renderDetail(entry) {
   $("jb-d-artifacts-empty").hidden = artifacts.length > 0;
   for (const a of [...artifacts].sort((x, y) => (y.created || 0) - (x.created || 0))) {
     const artPath = `/api/jobs/${id}/artifacts/${encodeURIComponent(a.name)}?token=${encodeURIComponent(entry.ownerToken)}`;
-    // "Save to Chat": opens the chat page with ?keep=<file url>, which copies
-    // the model into Kiln's own storage so it keeps working after Colab stops.
-    // The relative index.html link also works from a Colab-served page: the
-    // studio redirects /index.html (query included) to the public site.
+    // "Save to Chat" hands the finished model straight to the opened Chat tab
+    // (a KILN_READY / KILN_IMPORT_GGUF postMessage handshake), so the Blob
+    // crosses from the Colab tunnel origin to the published site without
+    // either side fetching from the other's storage. The plain
+    // index.html?keep=<file url> link stays as the fallback (and is used as-is
+    // when the browser blocks the pop-up). The relative index.html link works
+    // from a Colab-served page too: the studio redirects /index.html (query
+    // included) to the public site.
+    const keepLabel = modelLabel(entry.model || (job.config && job.config.base_model)) || "My model";
     const keepUrl = a.name === "kiln_model.gguf"
-      ? "index.html?keep=" + encodeURIComponent(((entry.apiBase && entry.apiBase !== API) ? entry.apiBase : "") + artPath) + "&name=" + encodeURIComponent(modelLabel(entry.model || (job.config && job.config.base_model)) || "My model")
+      ? "index.html?keep=" + encodeURIComponent(((entry.apiBase && entry.apiBase !== API) ? entry.apiBase : "") + artPath) + "&name=" + encodeURIComponent(keepLabel)
       : null;
-    artList.append(fileRow(a.name, fmtBytes(a.size) + " \u00b7 " + (fmtAgo(a.created) || ""), artPath, a.name, entry.apiBase, keepUrl));
+    const keep = a.name === "kiln_model.gguf" ? { entry, artPath, keepUrl, label: keepLabel, name: a.name } : null;
+    artList.append(fileRow(a.name, fmtBytes(a.size) + " \u00b7 " + (fmtAgo(a.created) || ""), artPath, a.name, entry.apiBase, keepUrl, keep));
   }
   const ckList = $("jb-d-checkpoints");
   ckList.textContent = "";
@@ -3482,16 +3554,152 @@ function renderDetail(entry) {
   $("jb-d-logmeta").textContent = (job.log_chunks || 0) + " chunk" + ((job.log_chunks || 0) === 1 ? "" : "s");
 }
 
-function fileRow(name, meta, url, downloadName, base, keepUrl) {
+function fileRow(name, meta, url, downloadName, base, keepUrl, keep) {
   const full = (base && base !== API ? base : "") + url;
   const actions = el("span", { class: "jb-file-actions" });
-  if (keepUrl) actions.append(el("a", { class: "jb-file-link jb-file-keep", href: keepUrl }, "Save to Chat"));
+  const kids = [];
+  if (keepUrl) {
+    const link = el("a", { class: "jb-file-link jb-file-keep", href: keepUrl }, "Save to Chat");
+    if (keep) {
+      const key = keep.entry.id + ":" + name;
+      const st = handoffs.get(key);
+      link.addEventListener("click", (event) => startSaveToChat(event, keep));
+      if (st && st.status === "busy") { link.textContent = "Saving\u2026"; link.setAttribute("aria-busy", "true"); }
+      actions.append(link);
+      if (st && st.backupUrl) {
+        actions.append(el("a", { class: "jb-file-link jb-file-backup", href: st.backupUrl, download: st.backupName || "kiln_model.gguf" }, "Keep a backup copy"));
+      }
+      if (st && st.note) kids.push(el("span", { class: "jb-file-note", "data-keep": key, "data-tone": st.tone || "", text: st.note }));
+    } else {
+      actions.append(link);
+    }
+  }
   const link = el("a", { class: "jb-file-link", href: full, download: downloadName, rel: "noopener" }, "Download");
   actions.append(link);
   return el("li", {},
     el("span", { class: "jb-file-name" }, el("span", {}, name, el("span", { class: "jb-file-meta", text: meta }))),
+    ...kids,
     actions
   );
+}
+
+/* ------------------------------------------------- Save to Chat hand-off */
+// One in-memory record per model file (never persisted): progress note, the
+// backup download URL, and the "sent to Chat" flag survive the 4-second
+// re-render of the run card.
+const handoffs = new Map();
+function setHandoff(key, next) {
+  if (!next) { handoffs.delete(key); renderAll(); return; }
+  handoffs.set(key, next);
+  renderAll();
+}
+function startSaveToChat(event, keep) {
+  event.preventDefault();
+  const key = keep.entry.id + ":" + keep.name;
+  if (handoffs.get(key)?.status === "busy") return;
+  const modelUrl = new URL(((keep.entry.apiBase && keep.entry.apiBase !== API) ? keep.entry.apiBase : "") + keep.artPath, location.href).href;
+  // Open the Chat tab first, inside the click, so pop-up blockers allow it.
+  // Relative index.html works from the published site and from a tunnel page
+  // (the studio redirects it to the published site, query included).
+  let chatWin = null;
+  try { chatWin = window.open("index.html?import=studio", "kilnChat"); } catch { chatWin = null; }
+  if (!chatWin) { location.href = keep.keepUrl; return; }
+  const sendTo = (origin) => {
+    const st = handoffs.get(key);
+    if (!st || !st.blob || st.sent) return;
+    try {
+      chatWin.postMessage({ type: "KILN_IMPORT_GGUF", name: keep.label || "kiln_model.gguf", blob: st.blob }, origin && origin !== "null" ? origin : "*");
+      st.blob = null;
+      st.sent = true;
+      st.status = "sent";
+      st.tone = "ok";
+      st.note = "Sent to Kiln Chat \u2014 it is saving there now. Keep both tabs open until Chat says it is saved; the backup copy stays available here.";
+    } catch {
+      st.note = "Couldn't hand the model to the Chat tab automatically. Press \u201cKeep a backup copy\u201d, or press Save to Chat again.";
+      st.tone = "bad";
+      st.status = "error";
+    }
+    renderAll();
+  };
+  const onReady = (msgEvent) => {
+    const data = msgEvent.data;
+    if (!data || typeof data !== "object" || data.type !== "KILN_READY") return;
+    if (chatWin && msgEvent.source !== chatWin) return;
+    const st = handoffs.get(key);
+    if (!st) return;
+    st.ready = true;
+    st.origin = msgEvent.origin;
+    sendTo(st.origin);
+  };
+  window.addEventListener("message", onReady);
+  setHandoff(key, { status: "busy", note: "Sending the model to Kiln Chat\u2026", tone: "", backupUrl: "", backupName: "kiln_model.gguf" });
+  (async () => {
+    try {
+      const res = await fetch(modelUrl, { cache: "no-store" });
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) throw new Error("the save link has expired. Start the notebook again, finish a run, and press Save to Chat while the session is open.");
+        throw new Error("the training session answered with an error (" + res.status + ").");
+      }
+      const total = Number(res.headers.get("content-length")) || 0;
+      let blob;
+      if (res.body && typeof res.body.getReader === "function") {
+        const reader = res.body.getReader();
+        const parts = [];
+        let loaded = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          loaded += value.byteLength;
+          const st = handoffs.get(key);
+          if (st && st.status === "busy") {
+            st.note = total > 0
+              ? "Reading the model from your session\u2026 " + fmtBytes(loaded) + " of " + fmtBytes(total)
+              : "Reading the model from your session\u2026 " + fmtBytes(loaded);
+            const noteEl = document.querySelector('.jb-file-note[data-keep="' + key + '"]');
+            if (noteEl) noteEl.textContent = st.note;
+          }
+        }
+        blob = new Blob(parts, { type: res.headers.get("content-type") || "application/octet-stream" });
+      } else {
+        blob = await res.blob();
+      }
+      if (!blob.size) throw new Error("the model file was empty.");
+      const st = handoffs.get(key);
+      if (!st) return;
+      const oldUrl = st.backupUrl;
+      st.blob = blob;
+      st.backupUrl = URL.createObjectURL(blob);
+      st.backupName = "kiln_model.gguf";
+      if (oldUrl) { try { URL.revokeObjectURL(oldUrl); } catch { /* ignore */ } }
+      st.note = "Model ready. Waiting for the Kiln Chat tab to say it is ready\u2026";
+      renderAll();
+      if (st.ready) {
+        // KILN_READY arrived while the file was still being read: hand it over now.
+        sendTo(st.origin);
+        return;
+      }
+      {
+        // The Chat tab may still be loading; give it a moment, and if it was
+        // closed meanwhile fall back to the plain ?keep= link.
+        setTimeout(() => {
+          const now = handoffs.get(key);
+          if (!now || now.status !== "busy" || now.ready) return;
+          if (chatWin && chatWin.closed) { location.href = keep.keepUrl; return; }
+          now.note = "The Chat tab is open but hasn't answered yet. Switch to it (or press Save to Chat again), or press \u201cKeep a backup copy\u201d.";
+          renderAll();
+        }, 15000);
+      }
+    } catch (err) {
+      const st = handoffs.get(key);
+      if (!st) return;
+      window.removeEventListener("message", onReady);
+      st.status = "error";
+      st.tone = "bad";
+      st.note = "Couldn't hand the model to Chat: " + (err && err.message ? err.message : String(err)) + " You can press Save to Chat again, or press \u201cDownload\u201d.";
+      renderAll();
+    }
+  })();
 }
 
 /* --------------------------------------------------- chat with your model */
@@ -3784,6 +3992,29 @@ $("jb-copy").addEventListener("click", async () => {
   btn.textContent = ok ? "Copied" : "Selected \u2014 press Ctrl/Cmd+C";
   setTimeout(() => { btn.textContent = old; }, 2200);
 });
+
+/* --------------------------------------------- paste an existing tunnel link */
+{
+  const btn = $("jb-studio-connect");
+  const input = $("jb-studio-url");
+  if (btn && input) btn.addEventListener("click", () => {
+    const raw = (input.value || "").trim();
+    const note = $("jb-server-note");
+    const base = normalizeServer(raw);
+    if (!base) {
+      if (note) note.textContent = "That doesn't look like a link. Paste the https://\u2026 address printed by the Colab notebook (the Open Kiln Train link), then press Connect.";
+      input.focus();
+      return;
+    }
+    const key = keyFromLink(raw);
+    saveStore(SERVER_STORE, base);
+    if (key) { saveStore(KEY_STORE, key); studioKey = key; }
+    input.value = "";
+    serverOk = false;
+    if (note) note.textContent = "Checking the training server\u2026";
+    refreshServerNote(false);
+  });
+}
 
 /* ---------------------------------------------------------------------- start */
 {

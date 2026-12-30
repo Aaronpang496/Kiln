@@ -527,6 +527,16 @@ svg { display: block; }
 .composer.is-locked .send { opacity: .55; }
 .composer.is-locked .send:hover { transform: none; filter: none; }
 .composer-hint { margin: 0; padding: 0 16px 11px; font-size: 11.5px; color: var(--ink-3); }
+.notes-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.notes-bar[hidden] { display: none; }
+.notes-label { font-size: 11.5px; font-weight: 700; color: var(--ink-3); margin-right: 2px; }
+.note-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 3px 5px 3px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: hsl(var(--hue) 30% 20% / .55); font-size: 11.5px; color: var(--ink-2); }
+.note-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-remove { flex: none; width: 18px; height: 18px; border: 0; border-radius: 50%; background: none; color: var(--ink-2); font-size: 14px; line-height: 1; cursor: pointer; }
+.note-remove:hover { background: hsl(0 0% 100% / .1); color: var(--ink); }
+.plus.is-on, .plus[aria-expanded="true"] { border-color: hsl(calc(var(--hue-2) + 20) 90% 78% / .5); color: var(--ink); background: hsl(var(--hue-2) 80% 60% / .18); }
+.dock-pill.is-on { border-color: hsl(calc(var(--hue-2) + 20) 90% 80% / .55); background: var(--grad); color: #fff; font-weight: 700; box-shadow: 0 8px 20px -10px #6a5cff; }
+.msg-checked, .msg-notes { font-size: 11.5px; color: var(--ink-3); font-family: var(--mono); }
 
 /* ---------- Model sheet ---------- */
 .sheet-scrim { position: fixed; inset: 0; z-index: 50; background: hsl(var(--hue) 65% 3% / .68); backdrop-filter: blur(5px); }

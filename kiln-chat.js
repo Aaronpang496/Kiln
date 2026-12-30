@@ -1,7 +1,7 @@
 /*! Kiln chat script - single-file bundle for index.html.
  *  Sections: site.config.js, models.js, chat.js.
  *  The wllama engine is the vendored pair index.js + wllama.wasm next to this file. */
-import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261230l";
+import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261230o";
 
 /* ============================================================
    site.config.js
@@ -223,6 +223,11 @@ const LS_MODEL = "kiln.model.v1";
 const LS_CURRENT = "kiln.current.v1"; // which chat was open, so a reload lands back in it
 const LS_LOADING = "kiln.loading.v1"; // set while a model opens; survives a tab crash
 const LS_GEN = "kiln.gen.v1"; // set while a reply is being written; survives a tab crash
+const LS_NOTES = "kiln.notes.v1"; // reference notes the model may quote (stay in this browser)
+const LS_DEEP = "kiln.deepcheck.v1"; // "1" when Deep Check is switched on
+const NOTES_MAX_FILES = 6;
+const NOTES_MAX_EACH = 24000; // characters per note
+const NOTES_MAX_CHARS = 60000; // characters across all notes (localStorage is small)
 const WASM_URL = new URL("./wllama.wasm", location.href).href;
 const SYSTEM_PROMPT =
   "You are a helpful, friendly assistant. Give clear, accurate answers and keep them concise unless the user asks for more detail.";
@@ -295,6 +300,8 @@ const state = {
   engine: null, // { wllama, modelId, local }
   installed: new Map(), // catalog id -> { size, model }
   myModels: loadMyModels(), // "Your models": files kept inside Kiln on this device
+  notes: [], // reference notes attached with the paperclip (filled in boot)
+  deepCheck: false, // review + rewrite every reply with a second pass
   modelSupport: true,
   busy: null, // null | "loading" | "generating"
   load: null, // { name, fromCache, controller, id, local, mode }
@@ -331,6 +338,10 @@ const composer = $("#composer");
 const input = $("#input");
 const sendBtn = $("#send");
 const hint = $("#hint");
+const notesBar = $("#notes-bar");
+const notesBtn = $("#notes-btn");
+const notesInput = $("#notes-file");
+const deepCheckBtn = $("#deep-check");
 const noticeEl = $("#notice");
 const noticeText = $("#notice-text");
 const sheet = $("#sheet");
@@ -360,7 +371,11 @@ function loadChats() {
         updatedAt: Number(c.updatedAt) || Date.now(),
         messages: c.messages
           .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-          .map((m) => ({ role: m.role, content: m.content, error: !!m.error, stopped: !!m.stopped })),
+          .map((m) => ({
+            role: m.role, content: m.content, error: !!m.error, stopped: !!m.stopped,
+            checked: m.checked || false,
+            notes: Array.isArray(m.notes) ? m.notes.filter((x) => typeof x === "string").slice(0, 4) : undefined,
+          })),
       }));
   } catch {
     return [];
@@ -384,7 +399,11 @@ function saveChats() {
       id: c.id,
       title: c.title,
       updatedAt: c.updatedAt,
-      messages: c.messages.slice(-80).map((m) => ({ role: m.role, content: m.content, error: !!m.error, stopped: !!m.stopped })),
+      messages: c.messages.slice(-80).map((m) => ({
+        role: m.role, content: m.content, error: !!m.error, stopped: !!m.stopped,
+        checked: m.checked || false,
+        notes: Array.isArray(m.notes) && m.notes.length ? m.notes : undefined,
+      })),
     }));
     localStorage.setItem(LS_CHATS, JSON.stringify(payload));
   } catch {
@@ -780,6 +799,15 @@ async function downloadToApp(url, rawName, { signal } = {}) {
     throw new Error(`the training session answered with an error (${res.status}).`);
   }
   const total = Number(res.headers.get("content-length")) || 0;
+  return saveStreamToApp(res.body, total, rawName);
+}
+
+// Copy a model file into Kiln's own storage (OPFS "Your models") from either a
+// fetch stream or a Blob handed over by the Train page. Writes in chunks so a
+// large model never has to sit fully in memory twice, and paints the progress
+// bar while it goes. Returns the manifest entry.
+async function saveStreamToApp(body, total, rawName) {
+  if (!device.canSave) throw new Error("this browser cannot keep saved models between visits (private windows often block it).");
   const id = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const file = `${id}.gguf`;
   const dir = await myModelsDir(true);
@@ -795,13 +823,27 @@ async function downloadToApp(url, rawName, { signal } = {}) {
     });
   };
   try {
-    const reader = res.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      await writable.write(value);
-      loaded += value.byteLength;
-      queuePaint();
+    if (body && typeof body.getReader === "function") {
+      const reader = body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        await writable.write(value);
+        loaded += value.byteLength;
+        queuePaint();
+      }
+    } else if (body && typeof body.size === "number" && typeof body.slice === "function") {
+      // Blob (handed over from the Train tab): slice it so each chunk is small.
+      const CHUNK = 4 * 1024 * 1024;
+      for (let offset = 0; offset < body.size; offset += CHUNK) {
+        const part = body.slice(offset, Math.min(body.size, offset + CHUNK));
+        const buf = await part.arrayBuffer();
+        await writable.write(new Uint8Array(buf));
+        loaded += buf.byteLength;
+        queuePaint();
+      }
+    } else {
+      throw new Error("the model file could not be read.");
     }
     await writable.close();
   } catch (err) {
@@ -819,6 +861,70 @@ async function downloadToApp(url, rawName, { signal } = {}) {
   state.myModels.unshift(entry);
   saveMyModels();
   return entry;
+}
+
+// The Train page can hand a finished model straight to this tab across origins
+// (e.g. a Colab tunnel page -> the published GitHub Pages site) without either
+// side fetching from the other's storage:
+//   Chat (opened with ?import=studio) -> opener.postMessage({ type: "KILN_READY" }, "*")
+//   Train page -> { type: "KILN_IMPORT_GGUF", name, blob }  (a Blob is structured-cloned)
+// The Blob is streamed into this origin's OPFS "Your models" folder.
+function setupStudioImport() {
+  let requested = false;
+  try {
+    const params = new URLSearchParams(location.search);
+    requested = params.get("import") === "studio";
+    if (requested) {
+      params.delete("import");
+      const qs = params.toString();
+      history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+    }
+  } catch { return; }
+  if (!requested) return;
+  window.addEventListener("message", async (event) => {
+    const data = event.data;
+    if (!data || typeof data !== "object" || data.type !== "KILN_IMPORT_GGUF") return;
+    if (window.opener && event.source !== window.opener) return;
+    const blob = data.blob;
+    if (!(blob instanceof Blob) || !blob.size) {
+      setNotice("The Train page sent an empty model file. Press Save to Chat there again, or press Download next to kiln_model.gguf.", "warn");
+      return;
+    }
+    if (!device.canSave) {
+      setNotice("This browser can't keep saved models between visits (private windows often block it). On the Train page, press “Keep a backup copy” or Download next to kiln_model.gguf instead, then open it under Models → Advanced.", "warn");
+      return;
+    }
+    if (state.busy) {
+      setNotice("Kiln is busy with another model right now, so the model sent from the Train page was not saved. Wait for this to finish, then press Save to Chat there again.", "warn");
+      return;
+    }
+    const label = cleanModelName(data.name, "My model");
+    state.busy = "loading";
+    state.load = { id: null, name: label, fromCache: false, local: false, mode: "save", controller: new AbortController() };
+    state.progress.delete("__save__");
+    renderAll();
+    let saved = null;
+    try {
+      if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+      await saveStreamToApp(blob, blob.size || 0, label);
+      await refreshMyModels();
+      saved = state.myModels[0] || null;
+    } catch (err) {
+      console.error(err);
+      setNotice(`Couldn't save the model sent by the Train page: ${friendlyError(err)}`, "warn");
+    } finally {
+      state.busy = null;
+      state.load = null;
+      state.progress.delete("__save__");
+      renderAll();
+    }
+    if (saved) {
+      openSheet();
+      toast(`${saved.name}.gguf saved from Kiln Studio!`);
+      setNotice(`${saved.name} is saved in Kiln (${formatSize(saved.bytes)}) and listed under Your models — it works without Colab, even offline.`, "ok");
+    }
+  });
+  try { if (window.opener) window.opener.postMessage({ type: "KILN_READY" }, "*"); } catch { /* opener already gone */ }
 }
 
 async function openMyModel(entry) {
@@ -1070,12 +1176,215 @@ function samplingFor(bytes) {
   return { system: SYSTEM_PROMPT, temperature: 0.7, top_p: 0.9, top_k: 40, repeat_penalty: 1.08 };
 }
 
+/* ---------- Reference notes: small text files the model may quote ---------- */
+// Notes stay in this browser (localStorage, never uploaded). For each question
+// the few most relevant ~300-character pieces are put into the system prompt.
+// Matching is plain keyword scoring (no embeddings), so it is instant and
+// private; it works best when the question uses words that appear in the note.
+function loadNotes() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_NOTES) || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((n) => n && typeof n.name === "string" && typeof n.text === "string" && n.text.trim())
+      .slice(0, NOTES_MAX_FILES)
+      .map((n, i) => ({ id: typeof n.id === "string" ? n.id : `n${i}${Date.now().toString(36)}`, name: n.name.slice(0, 60), text: n.text.slice(0, NOTES_MAX_EACH) }));
+  } catch {
+    return [];
+  }
+}
+function saveNotes() {
+  try {
+    localStorage.setItem(LS_NOTES, JSON.stringify(state.notes.map(({ id, name, text }) => ({ id, name, text }))));
+  } catch {
+    /* storage full: the notes stay for this visit */
+  }
+}
+function loadDeepCheck() {
+  try { return localStorage.getItem(LS_DEEP) === "1"; } catch { return false; }
+}
+function renderDeepCheck() {
+  if (!deepCheckBtn) return;
+  deepCheckBtn.setAttribute("aria-pressed", state.deepCheck ? "true" : "false");
+  deepCheckBtn.classList.toggle("is-on", !!state.deepCheck);
+  deepCheckBtn.title = state.deepCheck
+    ? "Deep Check is on: after each reply, the model reviews and rewrites its answer (about twice as long). Press to turn off."
+    : "Deep Check is off. Press to have the model review and rewrite every reply (slower, usually a little better).";
+}
+function noteWords(text) {
+  return String(text || "").toLowerCase().match(/[a-z0-9]{2,}|[\u00c0-\u024f]{2,}|[\u4e00-\u9fff]/g) || [];
+}
+function splitLongText(text, size = 320) {
+  const out = [];
+  let rest = String(text || "").trim();
+  while (rest.length > size) {
+    const window = rest.slice(0, size);
+    let cut = 0;
+    const sentence = window.match(/^[\s\S]*[.!?。！？](?=\s|$)/);
+    if (sentence && sentence[0].length >= size * 0.4) cut = sentence[0].length;
+    else {
+      cut = window.lastIndexOf(" ");
+      if (cut < size * 0.4) cut = size;
+    }
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+function chunksOf(text) {
+  const clean = String(text || "").replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").trim();
+  if (!clean) return [];
+  const chunks = [];
+  let cur = "";
+  for (const para of clean.split(/\n{2,}/)) {
+    for (const piece of splitLongText(para.replace(/\n/g, " "))) {
+      if (!piece) continue;
+      if (cur && cur.length + piece.length + 1 > 420) { chunks.push(cur); cur = ""; }
+      cur = cur ? `${cur}\n${piece}` : piece;
+    }
+  }
+  if (cur) chunks.push(cur);
+  return chunks;
+}
+function noteChunks(note) {
+  if (!note._chunks) note._chunks = chunksOf(note.text).map((text) => ({ name: note.name, text, words: noteWords(text) }));
+  return note._chunks;
+}
+// Rank note pieces against the question with a small IDF-weighted keyword score
+// and return at most `limit` pieces that fit in `budget` characters.
+function bestNotes(question, budget, limit = 3) {
+  const pieces = [];
+  for (const note of state.notes) for (const piece of noteChunks(note)) pieces.push(piece);
+  if (!pieces.length) return [];
+  const asked = [...new Set(noteWords(question))];
+  if (!asked.length) return [];
+  const seen = pieces.map((p) => new Set(p.words));
+  const df = new Map();
+  for (const word of asked) {
+    let n = 0;
+    for (const s of seen) if (s.has(word)) n += 1;
+    df.set(word, n);
+  }
+  const N = pieces.length;
+  const scored = [];
+  for (const piece of pieces) {
+    let score = 0;
+    for (const word of asked) {
+      const tf = piece.words.filter((w) => w === word).length;
+      if (!tf) continue;
+      const d = df.get(word) || 0;
+      score += Math.log(1 + (N - d + 0.5) / (d + 0.5)) * (tf / (tf + 0.8));
+    }
+    if (score > 0) scored.push({ name: piece.name, text: piece.text, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const picked = [];
+  let used = 0;
+  for (const piece of scored) {
+    if (picked.length >= limit) break;
+    if (picked.length && used + piece.text.length > budget) break;
+    picked.push({ name: piece.name, text: piece.text });
+    used += piece.text.length;
+  }
+  return picked;
+}
+function renderNotes() {
+  if (!notesBar) return;
+  notesBar.replaceChildren();
+  notesBar.hidden = !state.notes.length;
+  if (!state.notes.length) return;
+  const label = make("span", "notes-label");
+  label.textContent = state.notes.length === 1 ? "Note for the model" : "Notes for the model";
+  notesBar.append(label);
+  for (const note of state.notes) {
+    const chipEl = make("span", "note-chip");
+    chipEl.title = `${note.name} · ${note.text.length.toLocaleString()} characters — kept in this browser`;
+    const name = make("span", "note-name");
+    name.textContent = note.name;
+    const remove = make("button", "note-remove");
+    remove.type = "button";
+    remove.setAttribute("aria-label", `Remove note ${note.name}`);
+    remove.textContent = "×";
+    remove.addEventListener("click", () => {
+      state.notes = state.notes.filter((n) => n.id !== note.id);
+      saveNotes();
+      renderNotes();
+      toast(`${note.name} removed.`);
+    });
+    chipEl.append(name, remove);
+    notesBar.append(chipEl);
+  }
+}
+async function addNoteFiles(files) {
+  const list = [...(files || [])];
+  if (!list.length) return;
+  let added = 0;
+  let skipped = 0;
+  let total = state.notes.reduce((n, note) => n + note.text.length, 0);
+  for (const file of list) {
+    const name = String(file.name || "note");
+    const looksText = /\.(txt|md|markdown|csv|tsv|json|log)$/i.test(name) || /^text\//.test(file.type || "") || file.type === "application/json";
+    if (state.notes.length + added >= NOTES_MAX_FILES || !looksText) { skipped += 1; continue; }
+    let text = "";
+    try { text = await file.text(); } catch { skipped += 1; continue; }
+    text = String(text || "").replace(/^\uFEFF/, "").replace(/\0/g, "").replace(/\r\n?/g, "\n").trim();
+    const room = Math.min(NOTES_MAX_EACH, NOTES_MAX_CHARS - total);
+    if (!text || room < 40) { skipped += 1; continue; }
+    if (text.length > room) text = `${text.slice(0, room).trimEnd()}…`;
+    state.notes.push({ id: `n${Date.now().toString(36)}${added}${Math.random().toString(36).slice(2, 6)}`, name: name.slice(0, 60), text });
+    total += text.length;
+    added += 1;
+  }
+  if (added) { saveNotes(); renderNotes(); }
+  if (added && skipped) toast(`${added} note${added === 1 ? "" : "s"} added; ${skipped} skipped (not a text file, too many notes, or no room left).`);
+  else if (added) toast(`${added === 1 ? "Note" : `${added} notes`} added — Kiln will quote ${added === 1 ? "it" : "them"} when a question matches.`);
+  else if (skipped) setNotice(`That file can't be a note. Use a plain text file (.txt, .md, .csv or .json), up to ${NOTES_MAX_FILES} notes and ${NOTES_MAX_CHARS.toLocaleString()} characters in all.`, "warn");
+}
+
+/* ---------- Deep Check: a second pass that reviews and rewrites a reply ---------- */
+const DEEP_CHECK_PROMPT =
+  "You are a careful editor. You check another assistant's draft answer and rewrite it so it is correct, clear and complete. " +
+  "Fix mistakes, remove anything made up, and keep it about as long as the draft. " +
+  "Reply with the improved answer only, with no preamble and no notes about what you changed.";
+// It gets only the question and the draft (not the whole thread), trimmed to
+// fit the context window, and falls back to the draft if anything goes wrong.
+async function deepCheckAnswer(engine, draft, question, limits, signal) {
+  const maxDraft = Math.max(300, Math.min(1200, limits.ctx <= 1024 ? 700 : 1200));
+  const clip = (text, size) => (text.length > size ? `${text.slice(0, size)}…` : text);
+  const params = {
+    messages: [
+      { role: "system", content: DEEP_CHECK_PROMPT },
+      { role: "user", content: `Question: ${clip(question, 400)}\n\nDraft answer:\n${clip(draft, maxDraft)}\n\nRewrite the draft answer.` },
+    ],
+    max_tokens: limits.maxTokens,
+    temperature: 0.2,
+    top_p: 0.9,
+    top_k: 20,
+    repeat_penalty: 1.1,
+    abortSignal: signal,
+    stream: false,
+  };
+  const catalogModel = engine?.modelId ? modelById(engine.modelId) : null;
+  if (catalogModel?.chatArgs) params.chat_template_kwargs = { ...catalogModel.chatArgs };
+  const res = await engine.wllama.createChatCompletion(params);
+  const problem = chunkError(res);
+  if (problem) throw new Error(problem);
+  return chunkText(res);
+}
+
 async function generate(chat) {
   const engine = state.engine;
   const controller = new AbortController();
   state.gen = controller;
   state.busy = "generating";
   const reply = chat.messages[chat.messages.length - 1];
+  const deepCheckOn = !!state.deepCheck;
+  // The question this reply answers: the latest user message in the thread.
+  let asked = "";
+  for (let i = chat.messages.length - 2; i >= 0; i -= 1) {
+    if (chat.messages[i].role === "user" && chat.messages[i].content) { asked = String(chat.messages[i].content); break; }
+  }
   state.streamEl = threadEl.querySelector(".msg.is-pending .bubble");
   markGenerating(chat.id);
   renderComposer();
@@ -1088,9 +1397,19 @@ async function generate(chat) {
   // replies are left out so the model doesn't imitate them.
   const limits = replyLimits(engine);
   const history = [];
+  // Reference notes: the few pieces of the attached notes that best match this
+  // question go into the system prompt; the history budget shrinks by the same
+  // amount so the whole prompt still fits the context window.
+  const noteBudget = Math.max(400, Math.min(900, Math.round(limits.history * 0.3)));
+  const noteHits = state.notes.length && asked ? bestNotes(asked, noteBudget) : [];
+  const notesText = noteHits.length
+    ? "\n\nReference notes from the user (use them when the question is about them; quote or paraphrase them, and say when they do not contain the answer):\n"
+      + noteHits.map((h) => `[${h.name}]\n${h.text}`).join("\n\n")
+    : "";
+  if (noteHits.length) reply.notes = [...new Set(noteHits.map((h) => h.name))];
   // Budget in rough tokens (about 4 characters each) and a hard cap on past
   // messages (smaller on phones, where limits.history and limits.ctx are smaller).
-  const budget = Math.round(limits.history / 4);
+  const budget = Math.round(Math.max(800, limits.history - notesText.length) / 4);
   const maxMessages = limits.ctx <= 1024 ? 8 : 12;
   let used = 0;
   const past = chat.messages.slice(0, -1);
@@ -1131,7 +1450,7 @@ async function generate(chat) {
     }
   }
   const sampling = samplingFor(modelBytes(engine));
-  const messages = [{ role: "system", content: sampling.system }, ...history];
+  const messages = [{ role: "system", content: sampling.system + notesText }, ...history];
   const params = {
     messages,
     max_tokens: limits.maxTokens,
@@ -1225,6 +1544,36 @@ async function generate(chat) {
         reply.content = "The model finished without writing anything. Press “Try again”, or rephrase your message.";
         reply.error = true;
       }
+    }
+
+    // 3. Deep Check (optional): the same model reviews its own draft and rewrites
+    // it. Off by default; it roughly doubles the wait, so it is for answers that
+    // matter. Any problem keeps the first draft untouched.
+    if (reply.content.trim() && deepCheckOn && !reply.error && !reply.stopped && !controller.signal.aborted) {
+      const draft = reply.content;
+      const bubble = pendingBubble();
+      if (bubble) {
+        const label = make("span", "thinking");
+        label.textContent = "Deep Check";
+        bubble.replaceChildren(label, caretEl());
+      }
+      if (state.busy === "generating") dockMeta.textContent = "Deep Check is reviewing and rewriting the answer…";
+      let improved = "";
+      try {
+        improved = await deepCheckAnswer(engine, draft, asked, limits, controller.signal);
+      } catch (err) {
+        if (!controller.signal.aborted) console.warn("Kiln: Deep Check failed, keeping the first answer", err);
+      }
+      if (controller.signal.aborted) {
+        reply.content = draft;
+      } else if (improved.trim()) {
+        reply.content = improved.trim();
+        reply.checked = true;
+      } else {
+        reply.content = draft;
+        reply.checked = "failed";
+      }
+      paint();
     }
   } catch (err) {
     const aborted = controller.signal.aborted || err?.name === "AbortError" || /abort/i.test(String(err?.message || ""));
@@ -1480,6 +1829,17 @@ function renderThread() {
         stopped.textContent = "Stopped";
         foot.append(stopped);
       }
+      if (msg.checked) {
+        const badge = make("span", "msg-checked");
+        badge.textContent = msg.checked === "failed" ? "Deep Check didn't finish" : "Deep Checked";
+        foot.append(badge);
+      }
+      if (Array.isArray(msg.notes) && msg.notes.length) {
+        const used = make("span", "msg-notes");
+        used.textContent = `Notes: ${msg.notes.join(", ")}`;
+        used.title = "These attached notes matched the question and were given to the model";
+        foot.append(used);
+      }
       col.append(foot);
     } else if (msg.error) {
       const foot = make("div", "msg-foot");
@@ -1639,6 +1999,8 @@ function renderAll() {
   renderChatArea();
   renderChip();
   renderComposer();
+  renderNotes();
+  renderDeepCheck();
   renderDock();
   renderMyModels();
   if (!sheet.hidden) renderModels();
@@ -1930,6 +2292,18 @@ localFileInput.addEventListener("change", () => {
   localFileInput.value = "";
   if (file) loadLocalFile(file);
 });
+notesBtn.addEventListener("click", () => notesInput.click());
+notesInput.addEventListener("change", () => {
+  const files = [...notesInput.files];
+  notesInput.value = "";
+  if (files.length) addNoteFiles(files);
+});
+deepCheckBtn.addEventListener("click", () => {
+  state.deepCheck = !state.deepCheck;
+  try { localStorage.setItem(LS_DEEP, state.deepCheck ? "1" : "0"); } catch { /* private mode */ }
+  renderDeepCheck();
+  toast(state.deepCheck ? "Deep Check is on: each reply gets a review pass, so it takes about twice as long." : "Deep Check is off.");
+});
 
 composer.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -1968,6 +2342,8 @@ async function boot() {
   window.__kilnBooted = true;
   const bootWarn = document.getElementById("boot-warn");
   if (bootWarn) bootWarn.hidden = true;
+  state.notes = loadNotes();
+  state.deepCheck = loadDeepCheck();
   renderPrompts();
   renderAll();
   if (repoReady) $("#colab-meta").textContent = "Colab GPU";
@@ -2022,6 +2398,10 @@ async function boot() {
       "warn"
     );
   }
+
+  // Arrives from the Train page's "Save to Chat" button: listen for the
+  // postMessage hand-off of the finished model (and say KILN_READY back).
+  setupStudioImport();
 
   // Arrives from the Train page's "Save to Chat" link: copy the finished model
   // into Kiln's own storage so chat keeps working after Colab is gone.

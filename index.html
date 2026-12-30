@@ -27,7 +27,7 @@
   root.dataset.dayHue = String(hue);
 })();
   </script>
-  <link rel="stylesheet" href="chat.css?v=20261230l">
+  <link rel="stylesheet" href="chat.css?v=20261230o">
 </head>
 <body class="chat-body">
   <a class="skip" href="#input">Skip to chat</a>
@@ -179,12 +179,18 @@
           <div class="dock-bar">
             <span class="dock-lede"><i aria-hidden="true"></i> Private by design</span>
             <span class="dock-meta" id="dock-meta">No model loaded</span>
+            <button class="dock-pill" id="deep-check" type="button" aria-pressed="false" title="Deep Check: after each reply, the model reviews and rewrites its answer (slower)">Deep Check</button>
           </div>
           <div class="notice" id="notice" hidden role="status">
             <span id="notice-text"></span>
             <button id="notice-close" type="button" aria-label="Dismiss message">&times;</button>
           </div>
+          <div class="notes-bar" id="notes-bar" hidden aria-label="Notes the model can read"></div>
           <form class="composer" id="composer" autocomplete="off">
+            <button class="plus" id="notes-btn" type="button" aria-label="Add notes for the model to read" title="Add notes (.txt, .md, .csv, .json) — Kiln quotes them when a question matches">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.4-8.4a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/></svg>
+            </button>
+            <input type="file" id="notes-file" accept=".txt,.md,.markdown,.csv,.tsv,.json,.log,text/plain,text/markdown,text/csv,application/json" multiple hidden>
             <textarea id="input" rows="1" placeholder="Choose a model to start chatting" aria-label="Message" enterkeyhint="send"></textarea>
             <button class="send" id="send" type="submit" aria-label="Send message">
               <svg class="send-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
@@ -235,6 +241,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="kiln-chat.js?v=20261230l"></script>
+  <script type="module" src="kiln-chat.js?v=20261230o"></script>
 </body>
 </html>
