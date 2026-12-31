@@ -75,7 +75,7 @@ You shouldn't have to turn off Windows Defender and pray to the tech gods 🙏�
 | **Best for (who should use it)** | **Students, iPad/phone builders, zero-budget tinkerers**, instant GGUF demos | Devs & hobbyists fine-tuning open models on Colab/NVIDIA GPUs | ML engineers, researchers, teams with datasets & GPU budgets | Daily local power users with laptops/desktops | Web apps wanting WebGPU/ONNX chat |
 | **Hardware & setup** | **\$0.00**, zero install, browser + Colab | Python/Colab/GPU setup, terminal logs | Linux/GPU/YAML pipelines | Desktop app download | JS/NPM or CDN import |
 | **Browser GGUF extras** | **Strong** (`wllama` shards, LoRA, draft, `mmproj`, TTS/ASR, OPFS) | Exports weights/GGUF; doesn't run the browser chat UI | Training-focused | Native GGUF runtime | Different formats (TVM/ONNX) |
-| **Biggest weakness right now** | Colab timeouts, tab RAM limits, no `COOP`/`COEP` multi-thread boost yet | Still needs Python/GPU environment & export steps | Steep learning curve, not mobile-friendly | Heavy desktop footprint, no built-in Colab UI | Less GGUF/adapter flexibility |
+| **Biggest weakness right now** | no `COOP`/`COEP` multi-thread boost yet | Still needs Python/GPU environment & export steps | Steep learning curve, not mobile-friendly | Heavy desktop footprint, no built-in Colab UI | Less GGUF/adapter flexibility |
 
 **TL;DR on the trade-offs:**
 * **Training speed:** Kiln's speed is basically *Colab's GPU speed minus automation*—it won't out-kernel **Unsloth** itself, because it's a launcher/companion, not a replacement kernel library.
