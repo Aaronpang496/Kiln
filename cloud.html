@@ -2519,6 +2519,9 @@ const PRESETS = [
     systemPrompt: "You are an adaptive, concise, and helpful coding assistant. Think briefly inside <think> tags before giving your final answer.",
     title: "Coding helper", prompt: "Why does my code work on laptop Chrome but break on iPad Safari?",
     epochs: 3, lr: 0.0002, rank: 16, maxlen: 1024,
+    // Keep these hand-picked values: auto-tune would give 48 rows 10 epochs (overfitting
+    // the <think> style and looping in chat) and a shorter max length that cuts long code.
+    autoTune: false,
   },
   {
     id: "support-replies", name: "Support replies", tag: "CSV, 37 rows",
