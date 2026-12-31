@@ -1,7 +1,9 @@
 /*! Kiln chat script - single-file bundle for index.html.
  *  Sections: site.config.js, models.js, chat.js.
  *  The wllama engine is the vendored pair index.js + wllama.wasm next to this file. */
-import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261230r";
+import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261231a";
+
+const APP_TAG = "20261231a"; // shown in the copied diagnostics, so a bug report says which build it came from
 
 /* ============================================================
    site.config.js
@@ -252,11 +254,13 @@ function limitFor(bytes) {
   if (bytes > 1.4e9) lim = { ctx: 1024, batch: 32, maxTokens: 256, history: 2200 };
   else if (bytes > 600e6) lim = { ctx: 1536, batch: 48, maxTokens: 320, history: 3000 };
   else lim = { ctx: 2048, batch: 64, maxTokens: 384, history: 4200 };
-  // Phones, iPads and low-memory browsers get a shorter context: KV cache memory
-  // grows with n_ctx, and Safari closes tabs that grow too big.
+  // Phones, iPads and low-memory browsers get a much shorter context: Safari
+  // closes a tab once total page memory climbs past roughly 1.5-2 GB, and the
+  // KV cache plus batch scratch buffers grow with n_ctx and n_batch. 512 tokens
+  // with a 32-token batch keeps those buffers small next to a 500-900 MB model.
   const mem = Number(navigator.deviceMemory) || 0;
-  if ((isTouchDevice() || isSmallScreen() || (mem > 0 && mem <= 4)) && lim.ctx > 1024) {
-    lim = { ...lim, ctx: 1024, history: Math.min(lim.history, 2600) };
+  if ((isTouchDevice() || isSmallScreen() || (mem > 0 && mem <= 4)) && lim.ctx > 512) {
+    lim = { ...lim, ctx: 512, batch: Math.min(lim.batch, 32), maxTokens: Math.min(lim.maxTokens, 320), history: Math.min(lim.history, 1800) };
   }
   return lim;
 }
@@ -308,6 +312,8 @@ const state = {
   gen: null, // AbortController
   progress: new Map(), // catalog id -> { loaded, total }
   streamEl: null,
+  diag: [], // last 200 events (ring buffer) for "Copy diagnostics"; never sent anywhere by itself
+  storageNote: "", // one-line summary of browser storage, filled in by refreshStorageNote()
 };
 
 /* ---------- Elements ---------- */
@@ -333,6 +339,9 @@ const netPill = $("#net-pill");
 const chatList = $("#chat-list");
 const chatListEmpty = $("#chat-list-empty");
 const clearChatsBtn = $("#clear-chats");
+const exportChatsBtn = $("#export-chats");
+const importChatsBtn = $("#import-chats");
+const importFileInput = $("#import-file");
 const modelsCount = $("#models-count");
 const composer = $("#composer");
 const input = $("#input");
@@ -359,26 +368,115 @@ const dockMeta = $("#dock-meta");
 const toastEl = $("#toast");
 
 /* ---------- Small helpers ---------- */
+// Speed numbers attached to a reply: { ttft, ms, tps } (milliseconds to the first
+// word, milliseconds spent writing, estimated tokens per second). Kept tiny and
+// numeric so old saved chats load without them.
+function cleanStats(s) {
+  if (!s || typeof s !== "object") return undefined;
+  const tps = Math.round((Number(s.tps) || 0) * 10) / 10;
+  const ms = Math.round(Number(s.ms) || 0);
+  if (!(tps > 0) || !(ms > 0)) return undefined;
+  return { ttft: Math.max(0, Math.round(Number(s.ttft) || 0)), ms, tps };
+}
+function statsTime(ms) {
+  const n = Math.max(0, Number(ms) || 0);
+  return n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toFixed(1)} s`;
+}
+
+// Turn anything chat-shaped (saved storage, or an exported file) into safe chat
+// objects. Unknown fields are dropped, roles other than user/assistant are
+// ignored, and message text is kept as plain strings (it is only ever rendered
+// with textContent).
+function cleanChats(data) {
+  if (!Array.isArray(data)) return [];
+  return data
+    .filter((c) => c && typeof c.id === "string" && Array.isArray(c.messages))
+    .map((c) => ({
+      id: c.id,
+      title: typeof c.title === "string" ? c.title.slice(0, 120) : "New chat",
+      updatedAt: Number(c.updatedAt) || Date.now(),
+      messages: c.messages
+        .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+        .slice(-80)
+        .map((m) => ({
+          role: m.role, content: m.content, error: !!m.error, stopped: !!m.stopped,
+          checked: m.checked || false,
+          stats: cleanStats(m.stats),
+          notes: Array.isArray(m.notes) ? m.notes.filter((x) => typeof x === "string").slice(0, 4) : undefined,
+        })),
+    }));
+}
+
 function loadChats() {
   try {
-    const data = JSON.parse(localStorage.getItem(LS_CHATS) || "[]");
-    if (!Array.isArray(data)) return [];
-    return data
-      .filter((c) => c && typeof c.id === "string" && Array.isArray(c.messages))
-      .map((c) => ({
-        id: c.id,
-        title: typeof c.title === "string" ? c.title : "New chat",
-        updatedAt: Number(c.updatedAt) || Date.now(),
-        messages: c.messages
-          .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-          .map((m) => ({
-            role: m.role, content: m.content, error: !!m.error, stopped: !!m.stopped,
-            checked: m.checked || false,
-            notes: Array.isArray(m.notes) ? m.notes.filter((x) => typeof x === "string").slice(0, 4) : undefined,
-          })),
-      }));
+    return cleanChats(JSON.parse(localStorage.getItem(LS_CHATS) || "[]"));
   } catch {
     return [];
+  }
+}
+
+// Export / import chats as one JSON file (schema-versioned so a later version
+// can migrate old files). The file never leaves the device unless the person
+// saves or shares it themselves.
+const CHATS_EXPORT_FORMAT = "kiln.chats.export.v1";
+function exportChats() {
+  const payload = {
+    format: CHATS_EXPORT_FORMAT,
+    app: "kiln",
+    tag: APP_TAG,
+    exported_at: new Date().toISOString(),
+    chats: state.chats.map((c) => ({
+      id: c.id, title: c.title, updatedAt: c.updatedAt,
+      messages: c.messages.slice(-80).map((m) => ({
+        role: m.role, content: m.content, error: !!m.error, stopped: !!m.stopped,
+        checked: m.checked || false, stats: cleanStats(m.stats),
+        notes: Array.isArray(m.notes) && m.notes.length ? m.notes : undefined,
+      })),
+    })),
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = make("a");
+  const stamp = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `kiln-chats-${stamp}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  diagLog("chats.export", { count: payload.chats.length });
+  toast(`Exported ${payload.chats.length} chat${payload.chats.length === 1 ? "" : "s"} to a JSON file.`);
+}
+
+async function importChatsFile(file) {
+  try {
+    if (!file) return;
+    if (file.size > 4e6) { setNotice("That file is too big to be a Kiln chat export (over 4 MB).", "warn"); return; }
+    const parsed = JSON.parse(await file.text());
+    const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.chats) ? parsed.chats : null);
+    if (!list) { setNotice("That file doesn't look like a Kiln chat export. Choose the JSON file made by Export.", "warn"); return; }
+    const incoming = cleanChats(list).filter((c) => c.messages.length);
+    if (!incoming.length) { setNotice("No readable chats were found in that file.", "warn"); return; }
+    const existing = new Set(state.chats.map((c) => c.id));
+    let added = 0;
+    for (const chat of incoming) {
+      if (existing.has(chat.id)) chat.id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      existing.add(chat.id);
+      state.chats.push(chat);
+      added += 1;
+    }
+    // Keep the newest MAX_CHATS, the same rule saveChats() applies.
+    if (state.chats.length > MAX_CHATS) {
+      const keep = new Set(state.chats.slice().sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_CHATS));
+      state.chats = state.chats.filter((c) => keep.has(c));
+    }
+    saveChats();
+    renderAll();
+    diagLog("chats.import", { added });
+    toast(`Imported ${added} chat${added === 1 ? "" : "s"}.`);
+  } catch (err) {
+    console.warn("Kiln: couldn't import chats", err);
+    setNotice("Couldn't read that file as JSON. Choose the chat export file made by Export.", "warn");
   }
 }
 
@@ -401,7 +499,7 @@ function saveChats() {
       updatedAt: c.updatedAt,
       messages: c.messages.slice(-80).map((m) => ({
         role: m.role, content: m.content, error: !!m.error, stopped: !!m.stopped,
-        checked: m.checked || false,
+        checked: m.checked || false, stats: cleanStats(m.stats),
         notes: Array.isArray(m.notes) && m.notes.length ? m.notes : undefined,
       })),
     }));
@@ -476,6 +574,14 @@ function lowMemoryDevice() {
 
 function threadCount() {
   const cores = Number(navigator.hardwareConcurrency) || 2;
+  const mem = Number(navigator.deviceMemory) || 0;
+  // Phones and tablets: one or two threads only. Each WASM worker brings its own
+  // stack and heap, and fewer threads means a smaller startup spike right when
+  // Safari is already near its per-tab memory limit. Desktop keeps 2-4.
+  if (isTouchDevice() || isSmallScreen()) {
+    const cap = (mem > 0 && mem <= 2) || cores <= 2 ? 1 : 2;
+    return Math.max(1, Math.min(cap, cores));
+  }
   return Math.max(1, Math.min(lowMemoryDevice() ? 2 : 4, cores));
 }
 
@@ -485,11 +591,19 @@ function confirmHeavy(model) {
   const bytes = Number(model.bytes) || 0;
   const mem = Number(navigator.deviceMemory) || 0;
   const touch = isTouchDevice() || isSmallScreen() || (mem > 0 && mem <= 4);
-  const tooBig = bytes > 2.3e9 || (touch && bytes > 1.4e9) || (mem > 0 && mem <= 2 && bytes > 350e6) || (mem > 0 && mem <= 4 && bytes > 900e6);
+  // iPads and phones: Safari kills a tab somewhere past ~1.5-2 GB of page
+  // memory, so anything over 750 MB gets a warning before it downloads. On a
+  // computer the old, higher limits still apply.
+  const tooBig = touch
+    ? bytes > 750e6 || (mem > 0 && mem <= 4 && bytes > 500e6) || (mem > 0 && mem <= 2 && bytes > 350e6)
+    : bytes > 2.3e9 || (mem > 0 && mem <= 4 && bytes > 900e6) || (mem > 0 && mem <= 2 && bytes > 350e6);
   if (!tooBig) return true;
+  const size = formatSize(bytes);
   return confirm(
-    `This model needs about ${browserRamGb(bytes)} GB of browser RAM (${model.plain || model.name || "the model"} is ${formatSize(bytes)}).\n\n` +
-    "Close other tabs first, and use a Q3_K_M or IQ3_XS export when you can, to stop Safari or Chrome from reloading this page.\n\n" +
+    `This model needs about ${browserRamGb(bytes)} GB of page memory while it runs (${model.plain || model.name || "the model"} is ${size}).\n\n` +
+    (touch
+      ? "On an iPad or phone, Safari can close the tab once the page passes about 1.5-2 GB, and this one is over the 750 MB comfortable limit. Close other tabs and apps first. A Q3_K_M or IQ3_XS export (under 650 MB) is much safer — the Train page's recovery mode can re-export your adapter that way.\n\n"
+      : "Close other tabs first, and use a Q3_K_M or IQ3_XS export when you can, to stop Safari or Chrome from reloading this page.\n\n") +
     "Press OK to try it anyway."
   );
 }
@@ -508,6 +622,18 @@ function detectDevice() {
   try { wasm = typeof WebAssembly === "object" && typeof WebAssembly.instantiate === "function"; } catch { wasm = false; }
   let canSave = false;
   try { canSave = !!(navigator.storage && typeof navigator.storage.getDirectory === "function"); } catch { canSave = false; }
+  // Capability probe for the "This browser & device" panel. None of these
+  // change what chat does on its own: they explain the mode it is running in.
+  let persist = false;
+  try { persist = !!(navigator.storage && typeof navigator.storage.persist === "function"); } catch { persist = false; }
+  let sab = false;
+  try { sab = typeof SharedArrayBuffer !== "undefined"; } catch { sab = false; }
+  const isolated = !!window.crossOriginIsolated;
+  let webgpu = false;
+  try { webgpu = !!(navigator.gpu && typeof navigator.gpu.requestAdapter === "function"); } catch { webgpu = false; }
+  const ua = navigator.userAgent || "";
+  const handset = /iPhone|iPod|Android.*Mobile|Windows Phone/i.test(ua) || (small && touch);
+  const tier = handset ? "phone" : (small || touch ? "tablet" : "desktop");
   const low = (mem > 0 && mem <= 2) || (cores > 0 && cores <= 2);
   const strong = !small && mem >= 8 && cores >= 8;
   const recommendId = !wasm ? null : low ? "smollm2-360m" : strong ? "qwen3-0.6b" : "qwen2.5-0.5b";
@@ -518,7 +644,14 @@ function detectDevice() {
       : isSmallScreen()
         ? "This looks like a phone, so Kiln picked the safest all-round model."
         : "This is a safe first pick for most laptops and tablets.";
-  return { mem, cores, small, touch, wasm, canSave, low, strong, recommendId, why };
+  // Safe execution profile: single-thread WASM unless the host sends the COOP /
+  // COEP headers that SharedArrayBuffer needs (GitHub Pages cannot set them),
+  // and a shorter context window on phones and tablets so the tab survives.
+  const multi = isolated && sab;
+  const restricted = touch || small || (mem > 0 && mem <= 4);
+  const ctxCap = restricted ? 512 : 2048;
+  const threads = threadCount();
+  return { mem, cores, small, touch, wasm, canSave, persist, sab, isolated, webgpu, tier, multi, ctxCap, threads, low, strong, recommendId, why };
 }
 const device = detectDevice();
 function recommendedModel() {
@@ -540,11 +673,73 @@ function setNotice(text, tone = "warn") {
   noticeEl.hidden = false;
 }
 
+/* ---------- Diagnostics: an in-memory ring buffer of the last 200 events ---------- */
+// Events hold short labels and numbers only — never message text, prompts or
+// note contents. "Copy diagnostics" turns them into text the person can choose
+// to paste into a help request; nothing is sent anywhere by itself.
+function diagLog(type, detail) {
+  try {
+    const entry = { t: new Date().toISOString().slice(11, 19), type: String(type).slice(0, 60) };
+    if (detail !== undefined && detail !== null) {
+      entry.detail = typeof detail === "string" ? detail.slice(0, 240) : detail;
+    }
+    state.diag.push(entry);
+    if (state.diag.length > 200) state.diag.splice(0, state.diag.length - 200);
+  } catch { /* diagnostics must never break chat */ }
+}
+function diagShort(err) {
+  return String(err?.message || err || "unknown").replace(/\s+/g, " ").slice(0, 160);
+}
+
+function diagnosticsText() {
+  let chatChars = -1;
+  try { chatChars = (localStorage.getItem(LS_CHATS) || "").length; } catch { chatChars = -1; }
+  const caps = {
+    wasm: device.wasm, tier: device.tier, profile: device.multi ? "multi-thread" : "single-thread",
+    crossOriginIsolated: device.isolated, sharedArrayBuffer: device.sab, opfs: device.canSave,
+    persist: device.persist, webgpuDetected: device.webgpu, deviceMemoryGb: device.mem || "unknown",
+    cores: device.cores || "unknown", ctxCap: device.ctxCap, threads: device.threads,
+  };
+  const installed = [...state.installed.entries()].map(([id, e]) => `${id}:${Math.round((Number(e.size) || 0) / 1e6)}MB`);
+  const lines = [
+    "Kiln chat diagnostics",
+    `tag: ${APP_TAG}`,
+    `when: ${new Date().toISOString()}`,
+    `page: ${location.pathname}`,
+    `ua: ${navigator.userAgent}`,
+    `caps: ${JSON.stringify(caps)}`,
+    `model: ${state.engine?.modelId || (state.engine?.local ? "local file" : "none")}`,
+    `limits: ${JSON.stringify(state.engine?.limits || null)}`,
+    `busy: ${state.busy || "idle"}`,
+    `chats: ${state.chats.length} (localStorage chars: ${chatChars})`,
+    `installed: ${installed.join(", ") || "none"}`,
+    `savedModels: ${state.myModels.length}`,
+    `storage: ${state.storageNote || "unknown"}`,
+    `events (oldest first, last ${Math.min(state.diag.length, 80)}):`,
+    ...state.diag.slice(-80).map((e) => `${e.t} ${e.type}${e.detail !== undefined ? " " + (typeof e.detail === "string" ? e.detail : JSON.stringify(e.detail)) : ""}`),
+  ];
+  return lines.join("\n");
+}
+
+async function copyDiagnostics() {
+  const ok = await copyText(diagnosticsText());
+  toast(ok
+    ? "Diagnostics copied (settings and last events only — no chat text). Paste them into a message if you need help."
+    : "Couldn't copy automatically. Open the browser console, or ask for help describing what happened.");
+}
+
 function friendlyError(err) {
   const raw = String(err?.message || err || "Unknown error");
+  const status = Number(err?.status) || Number((raw.match(/\b(401|403|404|429)\b/) || [])[1]) || 0;
   if (/memory|alloc|out of bounds|bad_alloc|aborted\(\)|array buffer|too large|unreachable/i.test(raw)) return "the browser ran out of memory opening the model. The download may still be saved — close other tabs, reload, and try a smaller model if it happens again.";
-  if (/fetch|network|load failed|failed to fetch/i.test(raw)) return "the download was interrupted. Check your connection and try again.";
   if (/quota|storage|space/i.test(raw)) return "this browser is out of storage space. Remove a model you no longer use, then try again.";
+  // Translate the model host's HTTP answers into something a person can act on.
+  if (status === 401 || status === 403) return "the model's host refused the download (401/403). It is probably gated or private and needs a Hugging Face login token — pick another model from the list, or download the GGUF yourself and open it under Advanced → Open a GGUF file.";
+  if (status === 404) return "the model file wasn't found at its download address (404). Pick another model from the list.";
+  if (status === 429) return "the model host is asking for fewer requests (429). Wait a minute, then press Download again.";
+  if (status >= 500) return "the model host had a temporary problem (5xx). Press Download again in a minute.";
+  if (/cors|cross-origin|opaque response/i.test(raw)) return "the model's host didn't allow this page to download it (CORS). Pick another model from the list.";
+  if (/fetch|network|load failed|failed to fetch/i.test(raw)) return "the download was interrupted. Check your connection and try again.";
   if (/gguf|magic|invalid|corrupt/i.test(raw)) return "this doesn't look like a valid GGUF model file.";
   return raw.length > 150 ? `${raw.slice(0, 150)}…` : raw;
 }
@@ -587,6 +782,77 @@ async function disposeEngine() {
   await new Promise((resolve) => setTimeout(resolve, 80));
 }
 
+/* ---------- Storage headroom ---------- */
+// Ask the browser how much room this site has left. Returns null when the
+// browser won't say, in which case a download is simply tried.
+async function freeStorageBytes() {
+  try {
+    if (!navigator.storage?.estimate) return null;
+    const est = await navigator.storage.estimate();
+    if (!est || typeof est.quota !== "number" || !est.quota) return null;
+    return Math.max(0, est.quota - (Number(est.usage) || 0));
+  } catch { return null; }
+}
+
+// Before a catalog download: a model needs its own size again while it is
+// written in chunks, so keep a 30% margin. If the browser reports too little
+// room, ask first (the person may still know better than the estimate).
+async function hasRoomFor(model) {
+  const need = Math.round((Number(model.bytes) || 0) * 1.3);
+  const free = await freeStorageBytes();
+  if (free === null) return true;
+  diagLog("storage.check", { freeMb: Math.round(free / 1e6), needMb: Math.round(need / 1e6) });
+  if (free >= need) return true;
+  diagLog("storage.low", { freeMb: Math.round(free / 1e6), needMb: Math.round(need / 1e6) });
+  return confirm(
+    `There may not be enough storage for ${model.plain || model.name || "this model"} (${formatSize(model.bytes)}).\n\n` +
+    `This browser reports about ${formatSize(free)} free for Kiln, and the download plus its temporary copy needs about ${formatSize(need)}. ` +
+    "Remove a model you no longer use from the list, or press OK to try anyway."
+  );
+}
+
+async function refreshStorageNote() {
+  try {
+    if (!navigator.storage?.estimate) { state.storageNote = "this browser doesn't report storage use"; return; }
+    const est = await navigator.storage.estimate();
+    const quota = Number(est?.quota) || 0;
+    const usage = Number(est?.usage) || 0;
+    state.storageNote = quota
+      ? `${formatSize(Math.max(0, quota - usage))} free of ${formatSize(quota)} this site may use`
+      : "this browser doesn't report storage use";
+  } catch { state.storageNote = "this browser doesn't report storage use"; }
+  renderCompat();
+}
+
+// "This browser & device": plain-language rows that explain the execution
+// profile picked at startup (see detectDevice) and why it is active.
+function compatRows() {
+  const rows = [];
+  rows.push(["Chat engine", device.wasm ? "WebAssembly is available, so models can run here" : "WebAssembly is missing, so chat can't run in this browser"]);
+  rows.push(["Speed mode", device.multi
+    ? `Multi-thread (up to ${device.threads} threads): this host sends the COOP/COEP headers.`
+    : "Single-thread: this host doesn't send the COOP/COEP headers that multi-threaded WASM needs. That is normal on GitHub Pages; chat works fine, just more slowly."]);
+  rows.push(["Context limit", `up to ${device.ctxCap.toLocaleString()} tokens on this ${device.tier}${device.mem ? ` (the browser reports about ${device.mem} GB of memory)` : ""}`]);
+  rows.push(["Saved models", device.canSave ? "kept in this browser's private storage, so they open offline" : "can't be kept between visits here (private windows often block it)"]);
+  rows.push(["Persistent storage", device.persist ? "Kiln asks the browser to keep models; it may still clear them when the device runs low on space" : "not offered by this browser, so models may be cleared when space runs low"]);
+  rows.push(["Graphics (WebGPU)", device.webgpu ? "detected, but switched off on purpose: the CPU backend is what keeps tabs from crashing" : "not available — chat uses the CPU anyway"]);
+  rows.push(["Free space", state.storageNote || "checking…"]);
+  return rows;
+}
+
+function renderCompat() {
+  const list = $("#compat-list");
+  if (!list) return;
+  list.replaceChildren();
+  for (const [label, text] of compatRows()) {
+    const li = make("li");
+    const b = make("strong");
+    b.textContent = `${label}: `;
+    li.append(b, document.createTextNode(text));
+    list.append(li);
+  }
+}
+
 async function refreshInstalled() {
   try {
     const engine = engineInstance();
@@ -607,11 +873,15 @@ async function refreshInstalled() {
 async function loadCatalogModel(model, { auto = false } = {}) {
   if (state.busy) return;
   if (!auto && !confirmHeavy(model)) return;
+  // Storage preflight: only for fresh downloads (a saved model needs no room).
+  if (!state.installed.has(model.id) && !(await hasRoomFor(model))) return;
+  if (state.busy) return;
   closeSheet();
   const fromCache = state.installed.has(model.id);
   await disposeEngine();
   state.busy = "loading";
-  state.load = { id: model.id, name: model.name, fromCache, controller: new AbortController() };
+  const loadStartedAt = performance.now();
+  state.load = { id: model.id, name: model.name, fromCache, controller: new AbortController(), samples: [] };
   state.progress.delete(model.id);
   markLoading(fromCache ? `${model.id}:open` : model.id);
   renderAll();
@@ -630,6 +900,7 @@ async function loadCatalogModel(model, { auto = false } = {}) {
   };
 
   const engine = engineInstance();
+  diagLog("model.load.start", { id: model.id, fromCache, mb: Math.round((Number(model.bytes) || 0) / 1e6) });
   try {
     if (!fromCache && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
     const lim = limitFor(model.bytes);
@@ -642,6 +913,13 @@ async function loadCatalogModel(model, { auto = false } = {}) {
         const size = total || model.bytes;
         state.progress.set(model.id, { loaded, total: size });
         state.load.fromCache = false;
+        // Keep a few timestamps so the loader can show speed and time left.
+        const samples = state.load.samples;
+        const now = performance.now();
+        if (!samples.length || now - samples[samples.length - 1].t > 900) {
+          samples.push({ t: now, loaded });
+          if (samples.length > 8) samples.shift();
+        }
         queuePaint(loaded, size);
       },
     }), lim);
@@ -649,10 +927,15 @@ async function loadCatalogModel(model, { auto = false } = {}) {
     engine.limits = lim;
     rememberModel(model.id);
     setNotice("");
+    diagLog("model.load.done", { id: model.id, fromCache, ms: Math.round(performance.now() - loadStartedAt), ctx: lim.ctx });
+    refreshStorageNote();
     if (!auto) toast(`${model.name} is ready. Your chats stay in this browser.`);
   } catch (err) {
     const aborted = state.load?.controller.signal.aborted || err?.name === "AbortError";
     await disposeEngine();
+    diagLog(aborted ? "model.load.cancelled" : "model.load.failed", aborted
+      ? { id: model.id, ms: Math.round(performance.now() - loadStartedAt) }
+      : { id: model.id, ms: Math.round(performance.now() - loadStartedAt), error: diagShort(err) });
     if (aborted) {
       setNotice(auto ? "" : `Download cancelled. Press Download again whenever you like — saved parts are reused.`, "ok");
     } else if (!navigator.onLine) {
@@ -686,8 +969,10 @@ async function loadLocalFile(file) {
   await disposeEngine();
   state.busy = "loading";
   state.load = { id: null, name: file.name.replace(/\.gguf$/i, ""), fromCache: false, local: true, controller: null };
+  const t0 = performance.now();
   renderAll();
   const engine = engineInstance();
+  diagLog("model.openLocal.start", { mb: Math.round((Number(file.size) || 0) / 1e6) });
   try {
     const lim = limitFor(file.size);
     await openWithMemoryOptions((opts) => engine.wllama.loadModel([file], opts), lim);
@@ -695,10 +980,12 @@ async function loadLocalFile(file) {
     engine.limits = lim;
     engine.modelId = null;
     setNotice("");
+    diagLog("model.openLocal.done", { ms: Math.round(performance.now() - t0), ctx: lim.ctx });
     toast(`${state.load.name} is open in this tab. It won't be kept after you close it.`);
   } catch (err) {
     console.error(err);
     await disposeEngine();
+    diagLog("model.openLocal.failed", { error: diagShort(err) });
     setNotice(`Couldn't open ${file.name}: ${friendlyError(err)}`, "warn");
   } finally {
     state.busy = null;
@@ -1378,6 +1665,12 @@ async function generate(chat) {
   const controller = new AbortController();
   state.gen = controller;
   state.busy = "generating";
+  // Telemetry for this reply: when it started, when the first word arrived,
+  // and how many characters were written (tokens are estimated at 4 per token).
+  const startedAt = performance.now();
+  let firstAt = 0;
+  let genChars = 0;
+  let wroteAt = 0; // when the first pass finished writing (Deep Check time is not counted)
   const reply = chat.messages[chat.messages.length - 1];
   const deepCheckOn = !!state.deepCheck;
   // The question this reply answers: the latest user message in the thread.
@@ -1515,6 +1808,8 @@ async function generate(chat) {
       const delta = chunkText(chunk);
       if (delta) {
         ready();
+        if (!firstAt) firstAt = performance.now();
+        genChars += delta.length;
         reply.content += delta;
         paint();
       }
@@ -1531,6 +1826,8 @@ async function generate(chat) {
       if (problem) throw new Error(problem);
       const full = chunkText(res);
       if (full.trim()) {
+        if (!firstAt) firstAt = performance.now();
+        genChars = full.length;
         reply.content = full;
         paint();
       }
@@ -1545,6 +1842,7 @@ async function generate(chat) {
         reply.error = true;
       }
     }
+    wroteAt = performance.now();
 
     // 3. Deep Check (optional): the same model reviews its own draft and rewrites
     // it. Off by default; it roughly doubles the wait, so it is for answers that
@@ -1590,6 +1888,25 @@ async function generate(chat) {
   } finally {
     ready();
     if (frame) cancelAnimationFrame(frame);
+    // Speed numbers for the message footer: first word, writing time and an
+    // estimated tokens-per-second. Skipped for errors, empty replies and very
+    // short ones where the estimate would be noise.
+    const endedAt = performance.now();
+    const genMs = (wroteAt || endedAt) - (firstAt || startedAt);
+    const estTokens = Math.max(1, Math.round(genChars / 4));
+    if (reply.content.trim() && !reply.error && genMs >= 400 && estTokens >= 4) {
+      reply.stats = {
+        ttft: firstAt ? Math.max(0, Math.round(firstAt - startedAt)) : 0,
+        ms: Math.round(genMs),
+        tps: Math.round((estTokens / (genMs / 1000)) * 10) / 10,
+      };
+    } else {
+      delete reply.stats;
+    }
+    diagLog("generate.done", {
+      ms: Math.round(endedAt - startedAt), firstMs: firstAt ? Math.round(firstAt - startedAt) : -1,
+      chars: genChars, stopped: !!reply.stopped, error: !!reply.error,
+    });
     reply.pending = false;
     state.streamEl = null;
     state.gen = null;
@@ -1654,6 +1971,7 @@ function renderSidebar() {
   }
   chatListEmpty.hidden = chats.length > 0;
   clearChatsBtn.hidden = chats.length === 0;
+  if (exportChatsBtn) exportChatsBtn.hidden = chats.length === 0;
   const installedCount = state.installed.size;
   modelsCount.textContent = installedCount ? `${installedCount} saved` : `${MODELS.length} models`;
 }
@@ -1694,11 +2012,33 @@ function renderRich(text) {
   const chunks = String(text || "").split("```");
   chunks.forEach((chunk, index) => {
     if (index % 2 === 1) {
+      // Fenced code block: label it with the language (when the model gave
+      // one) and give it its own Copy button. The body is set with
+      // textContent, so HTML inside a model's reply is shown as text, never run.
+      const info = chunk.match(/^([\w.+-]*)[ \t]*\r?\n/);
+      const lang = info && info[1] ? info[1].slice(0, 20).toLowerCase() : "";
+      const body = chunk.replace(/^[\w.+-]*[ \t]*\r?\n/, "").replace(/\n$/, "");
+      const wrap = make("div", "code-block");
+      const head = make("div", "code-head");
+      const label = make("span", "code-lang");
+      label.textContent = lang || "code";
+      const copy = make("button", "code-copy");
+      copy.type = "button";
+      copy.setAttribute("aria-label", "Copy code block");
+      copy.textContent = "Copy";
+      copy.addEventListener("click", async () => {
+        const ok = await copyText(body);
+        copy.textContent = ok ? "Copied" : "Select to copy";
+        setTimeout(() => { copy.textContent = "Copy"; }, 1800);
+      });
+      head.append(label, copy);
       const pre = make("pre");
+      pre.tabIndex = 0; // keyboard users can scroll a wide block
       const code = make("code");
-      code.textContent = chunk.replace(/^[\w.+-]*[ \t]*\r?\n/, "");
+      code.textContent = body;
       pre.append(code);
-      nodes.push(pre);
+      wrap.append(head, pre);
+      nodes.push(wrap);
       return;
     }
     if (!chunk) return;
@@ -1824,6 +2164,14 @@ function renderThread() {
         setTimeout(() => { copy.querySelector("span").textContent = "Copy"; }, 1800);
       });
       foot.append(copy);
+      if (msg.stats && Number(msg.stats.tps) > 0) {
+        const stats = make("span", "msg-stats");
+        const parts = [`${Number(msg.stats.tps).toFixed(1)} tokens/s`];
+        if (Number(msg.stats.ttft) > 0) parts.push(`first word ${statsTime(msg.stats.ttft)}`);
+        stats.textContent = parts.join(" · ");
+        stats.title = "Measured on this device for this reply. Token count is estimated at about 4 characters per token.";
+        foot.append(stats);
+      }
       if (msg.stopped) {
         const stopped = make("span", "msg-stopped");
         stopped.textContent = "Stopped";
@@ -1853,6 +2201,29 @@ function renderThread() {
     row.append(avatar, col);
     threadEl.append(row);
   });
+}
+
+// Download speed and time left, from the samples taken while the file arrives
+// (see loadCatalogModel). Returns "" for the first couple of seconds, when the
+// rate guess would be wild.
+function speedText(samples, loaded, total) {
+  if (!samples || samples.length < 2) return "";
+  const first = samples[0];
+  const dt = (performance.now() - first.t) / 1000;
+  const db = loaded - first.loaded;
+  if (dt < 2 || db <= 0) return "";
+  const rate = db / dt; // bytes per second
+  const parts = [`${formatSize(rate)}/s`];
+  const left = Math.max(0, total - loaded);
+  if (left > 0) parts.push(`about ${etaText(left / rate)} left`);
+  return parts.join(" · ");
+}
+function etaText(sec) {
+  const s = Math.max(1, Math.round(Number(sec) || 0));
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
 function renderLoader() {
@@ -1890,7 +2261,8 @@ function renderLoader() {
   if (!load.fromCache && progress) {
     loaderBar.classList.remove("is-indeterminate");
     loaderFill.style.width = `${Math.max(1, Math.min(100, (progress.loaded / progress.total) * 100))}%`;
-    loaderDetail.textContent = `${formatSize(progress.loaded)} of ${formatSize(progress.total)} · ${Math.round((progress.loaded / progress.total) * 100)}%`;
+    const speed = speedText(load.samples, progress.loaded, progress.total);
+    loaderDetail.textContent = `${formatSize(progress.loaded)} of ${formatSize(progress.total)} · ${Math.round((progress.loaded / progress.total) * 100)}%${speed ? " · " + speed : ""}`;
     loaderBar.setAttribute("aria-valuenow", String(Math.round((progress.loaded / progress.total) * 100)));
   } else {
     loaderBar.classList.add("is-indeterminate");
@@ -1907,7 +2279,8 @@ function paintLoader(loaded, total) {
   loaderText.textContent = "One-time download. The model is kept in this browser, so next time it opens instantly and works offline.";
   loaderBar.classList.remove("is-indeterminate");
   loaderFill.style.width = `${Math.max(1, pct)}%`;
-  loaderDetail.textContent = `${formatSize(loaded)} of ${formatSize(total)} · ${Math.round(pct)}%`;
+  const speed = speedText(state.load.samples, loaded, total);
+  loaderDetail.textContent = `${formatSize(loaded)} of ${formatSize(total)} · ${Math.round(pct)}%${speed ? " · " + speed : ""}`;
   loaderBar.setAttribute("aria-valuenow", String(Math.round(pct)));
 }
 
@@ -2069,6 +2442,14 @@ function renderModels() {
     const tag = make("span", `model-tag${model.tag === "Best all-round" ? " is-rec" : ""}`);
     tag.textContent = model.tag;
     h3.append(tag);
+    // Under 650 MB is the size that stays comfortable for Safari's per-tab memory
+    // limit on iPads and phones, even with the runtime and KV cache on top.
+    if (Number(model.bytes) > 0 && Number(model.bytes) <= 650e6) {
+      const safe = make("span", "model-tag is-safe");
+      safe.textContent = "iPad & Phone Safe";
+      safe.title = "Under 650 MB: leaves room for the WebAssembly runtime and KV cache on an iPad or phone";
+      h3.append(safe);
+    }
     const meta = make("p", "model-meta");
     meta.textContent = `${formatSize(model.bytes)} download · ${model.ramNote || "needs " + model.needs}`;
     const real = make("p", "model-real");
@@ -2224,6 +2605,8 @@ function openSheet() {
   if (!sheet.hidden) return;
   lastFocus = document.activeElement;
   renderModels();
+  renderCompat();
+  refreshStorageNote();
   sheet.hidden = false;
   sheetScrim.hidden = false;
   $("#sheet-close").focus({ preventScroll: true });
@@ -2282,6 +2665,14 @@ clearChatsBtn.addEventListener("click", () => {
   saveChats();
   renderAll();
 });
+exportChatsBtn?.addEventListener("click", exportChats);
+importChatsBtn?.addEventListener("click", () => importFileInput?.click());
+importFileInput?.addEventListener("change", () => {
+  const file = importFileInput.files?.[0];
+  importFileInput.value = "";
+  if (file) importChatsFile(file);
+});
+$("#copy-diag")?.addEventListener("click", copyDiagnostics);
 emptyCta.addEventListener("click", openSheet);
 loaderCancel.addEventListener("click", () => state.load?.controller?.abort());
 $("#notice-close").addEventListener("click", () => setNotice(""));
@@ -2344,6 +2735,7 @@ async function boot() {
   if (bootWarn) bootWarn.hidden = true;
   state.notes = loadNotes();
   state.deepCheck = loadDeepCheck();
+  diagLog("boot", { tag: APP_TAG, wasm: device.wasm, tier: device.tier, profile: device.multi ? "multi-thread" : "single-thread", ctxCap: device.ctxCap, opfs: device.canSave });
   renderPrompts();
   renderAll();
   if (repoReady) $("#colab-meta").textContent = "Colab GPU";
@@ -2352,6 +2744,7 @@ async function boot() {
   await refreshInstalled();
   await refreshMyModels();
   renderAll();
+  refreshStorageNote();
   if (!device.wasm) {
     setNotice("This browser can't run chat models — it is missing a feature called WebAssembly. Update it, or open Kiln in the latest Chrome, Edge, Firefox or Safari.", "warn");
   }
@@ -2366,6 +2759,7 @@ async function boot() {
   // mid-reply lands back on the start screen and the message seems to vanish.
   const cutReply = takeInterruptedReply();
   if (cutReply) {
+    diagLog("recover.interruptedReply", { chars: String(cutReply).length });
     const chat = state.chats.find((c) => c.id === cutReply);
     if (chat) {
       const last = chat.messages[chat.messages.length - 1];
@@ -2391,6 +2785,7 @@ async function boot() {
   // If the last visit was cut short while a model was opening, say so once.
   const interrupted = takeInterruptedLoad();
   if (interrupted) {
+    diagLog("recover.interruptedLoad", { id: String(interrupted).replace(/:open$/, "").slice(0, 40) });
     const id = String(interrupted).replace(/:open$/, "");
     const name = modelById(id)?.name || "The model";
     setNotice(

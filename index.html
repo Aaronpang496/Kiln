@@ -27,7 +27,7 @@
   root.dataset.dayHue = String(hue);
 })();
   </script>
-  <link rel="stylesheet" href="chat.css?v=20261230r">
+  <link rel="stylesheet" href="chat.css?v=20261231a">
 </head>
 <body class="chat-body">
   <a class="skip" href="#input">Skip to chat</a>
@@ -102,8 +102,11 @@
         <header class="chats-head">
           <span class="chats-dot" aria-hidden="true"></span>
           <span>Chats</span>
+          <button id="export-chats" type="button" hidden title="Save all chats to a JSON file">Export</button>
+          <button id="import-chats" type="button" title="Load chats from a Kiln export file">Import</button>
           <button id="clear-chats" type="button" hidden>Clear all</button>
         </header>
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
         <ul class="chat-list" id="chat-list"></ul>
         <p class="chat-list-empty" id="chat-list-empty">Your conversations will show up here.</p>
       </section>
@@ -231,16 +234,21 @@
           </div>
         </details>
         <p class="sheet-note" id="sheet-note"></p>
+        <details class="sheet-adv" id="sheet-compat">
+          <summary>This browser &amp; device</summary>
+          <ul class="compat-list" id="compat-list"></ul>
+        </details>
       </div>
     </div>
     <footer class="sheet-foot" id="sheet-foot">
       <span id="storage-info">Nothing stored yet</span>
+      <button id="copy-diag" type="button" title="Copy settings and the last events — never chat text — to paste into a help request">Copy diagnostics</button>
       <button id="remove-all" type="button" hidden>Remove downloaded models</button>
     </footer>
   </section>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="kiln-chat.js?v=20261230r"></script>
+  <script type="module" src="kiln-chat.js?v=20261231a"></script>
 </body>
 </html>

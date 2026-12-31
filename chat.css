@@ -423,6 +423,16 @@ svg { display: block; }
 .copy-msg:hover { color: var(--ink); background: hsl(var(--hue) 30% 70% / .08); border-color: var(--line); }
 .copy-msg svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .msg-stopped { font-size: 11.5px; color: var(--ink-3); font-family: var(--mono); }
+/* Code blocks with a language label and their own Copy button, and the
+   speed line under a reply ("18.4 tokens/s · first word 0.6 s"). */
+.code-block { margin: .7em 0; border-radius: 12px; border: 1px solid var(--line); background: hsl(var(--hue) 45% 5% / .8); overflow: hidden; }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--line); background: hsl(var(--hue) 30% 70% / .05); }
+.code-lang { font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.code-copy { padding: 3px 9px; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--ink-2); font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.code-copy:hover { color: var(--ink); border-color: var(--line); background: hsl(var(--hue) 30% 70% / .08); }
+.msg-col .code-block pre { margin: 0; border: 0; border-radius: 0; background: none; }
+.msg-col pre:focus-visible { outline: 2px solid hsl(var(--hue-2) 90% 72% / .8); outline-offset: -2px; }
+.msg-stats { font-size: 11.5px; color: var(--ink-3); font-family: var(--mono); }
 
 .thinking { color: var(--ink-3); font-size: .9rem; }
 .slow-note { color: var(--ink-3); font-size: .9rem; }
@@ -624,6 +634,9 @@ svg { display: block; }
 .sheet-note { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--ink-3); }
 .sheet-note strong { color: var(--ink-2); }
 .sheet-note a { text-decoration: underline; }
+/* "This browser & device" panel inside the model sheet. */
+.compat-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 11.5px; line-height: 1.55; color: var(--ink-3); }
+.compat-list strong { color: var(--ink-2); font-weight: 650; }
 
 .sheet-foot {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -708,6 +721,13 @@ svg { display: block; }
   .orb-arc, .orb-core, .orb-halo, .loader-mark { animation: none !important; }
 }
 
+/* Comfortable tap targets on touch screens: 44px tall for the small controls. */
+@media (pointer: coarse) {
+  .copy-msg, .code-copy, .link-btn, .chats-head button, .sheet-foot button { min-height: 44px; }
+  .copy-msg, .code-copy { padding-left: 12px; padding-right: 12px; }
+  .link-btn { padding-left: 10px; padding-right: 10px; }
+}
+
 /* ---------- Startup notice (staged), device badge, saved models ---------- */
 #boot-warn {
   position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 300;
@@ -730,6 +750,7 @@ svg { display: block; }
 
 /* Plain-language model cards: "Best for this device" badge + real model name */
 .model-tag.is-device { background: hsl(162 70% 48% / .18); color: #9ff0d2; border: 1px solid hsl(162 70% 55% / .4); }
+.model-tag.is-safe { background: hsl(204 85% 58% / .16); color: #a9dcff; border: 1px solid hsl(204 85% 64% / .4); }
 .model-real { margin: 3px 0 0; font-family: var(--mono); font-size: 10px; line-height: 1.5; color: var(--ink-3); opacity: .8; }
 
 /* "Advanced" toggle around the model-file picker */

@@ -27,7 +27,7 @@
   root.dataset.dayHue = String(hue);
 })();
   </script>
-  <link rel="stylesheet" href="pages.css?v=20261230r">
+  <link rel="stylesheet" href="pages.css?v=20261231a">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -121,7 +121,7 @@
             <li><strong>Skip SmolLM2 135M for real conversations</strong> &mdash; at 135 million parameters it is only a test that chat works, and it can answer a plain “hello” with something unrelated.</li>
             <li><strong>Already have a model file (.gguf)?</strong> Open <em>Models</em>, open the <strong>Advanced: open a model file from this device</strong> row at the bottom of the list, then press <em>Open a GGUF file</em>. It opens straight from this device and is not kept after you close the tab. Files over about 1 GB (models above 1B parameters) need a laptop or desktop and can run out of memory on a phone. A model you trained yourself can be kept in the app instead — see <em>Keep your model and chat without Colab</em> under Train your own.</li>
           </ul>
-          <p>Kiln tunes its memory use to the file size: smaller batch sizes and a shorter reply limit for larger files (including a GGUF you open yourself), so there is more room left for the model to actually answer. Phones, iPads and low-memory browsers get a shorter context (1024 tokens instead of up to 2048) and a quantised KV cache (q8_0 keys and values, with a safe automatic fallback), which roughly halves the memory a conversation takes. Switching models fully unloads the old one first and waits a moment, so peak memory never doubles. Before opening a model over 1.4 GB on a phone or iPad, or over 2.3 GB anywhere, Kiln asks for confirmation with a rough browser-RAM figure. The models are downloaded from their public Hugging Face repositories; the licences in the table apply to each model.</p>
+          <p>Kiln tunes its memory use to the file size: smaller batch sizes and a shorter reply limit for larger files (including a GGUF you open yourself), so there is more room left for the model to actually answer. Phones, iPads and low-memory browsers get a much shorter context (512 tokens instead of up to 2048), a 32-token batch and only one or two threads: Safari closes a tab once total page memory climbs past about 1.5&ndash;2 GB, and the context buffer, batch scratch space and each WebAssembly thread all add to it. They also get a quantised KV cache (q8_0 keys and values, with a safe automatic fallback), which roughly halves the memory a conversation takes. Switching models fully unloads the old one first and waits a moment, so peak memory never doubles. Before opening a model over 750 MB on a phone or iPad, or over 2.3 GB anywhere, Kiln asks for confirmation with a rough page-memory figure and suggests a Q3_K_M or IQ3_XS export (under 650 MB) if the tab reloads. Models under 650 MB carry an <em>iPad &amp; Phone Safe</em> badge in the list. The models are downloaded from their public Hugging Face repositories; the licences in the table apply to each model.</p>
         </section>
 
         <!-- ============ Offline ============ -->
@@ -138,6 +138,18 @@
             <li>Chats are kept in this browser, and the chat you had open is reopened for you. You can delete single chats or clear them all in the sidebar.</li>
             <li>If a download was interrupted, the saved parts are reused when you press Download again.</li>
           </ul>
+          <h3>Checking space and speed before a download</h3>
+          <p>Before a download starts, the chat page asks the browser how much storage this site has left. If less than the model size plus a 30% margin is free, it says how much room the download needs and lets you cancel, remove an old model first, or try anyway. While a model downloads, the progress line shows the speed and roughly how long is left (for example “38.2 MB of 398 MB · 10% · 6.1 MB/s · about 1 min left”).</p>
+          <h3>“This browser &amp; device” in the model list</h3>
+          <p>The last card in the model list explains the mode chat is running in. <strong>Speed mode</strong> says either “single-thread” or “multi-thread”: multi-threaded WebAssembly needs two security headers (COOP and COEP) that GitHub Pages cannot send, so on the free Pages site Kiln runs on one thread. Chat works normally, just more slowly, and there is nothing to fix. The panel also shows whether models can be saved between visits, whether persistent storage is offered, how long the context window is capped on this device (512 tokens on phones and tablets, 2048 on a computer) and how many threads it uses (one or two on a phone or tablet), how WebGPU was detected but is switched off on purpose, and the free space the browser reports. Nothing is uploaded.</p>
+          <h3>Chats: speed line, code blocks, export and import</h3>
+          <ul class="prose-list">
+            <li>Each finished reply shows a small speed line such as “18.4 tokens/s · first word 0.6 s”, measured on this device. The token count is an estimate (about 4 characters per token).</li>
+            <li>Fenced code blocks in a reply get a language label and their own <em>Copy</em> button. Model output is always shown as plain text; nothing a model writes is run as HTML.</li>
+            <li><strong>Export</strong> in the sidebar saves all chats to one JSON file (<code>kiln.chats-YYYY-MM-DD.json</code>, format <code>kiln.chats.export.v1</code>). <strong>Import</strong> loads a file like that back, merging the chats with the ones already here. Move chats between devices, or keep a backup before clearing site data.</li>
+          </ul>
+          <h3>Sending a problem report: “Copy diagnostics”</h3>
+          <p>The model list footer has a <em>Copy diagnostics</em> button. It copies a short text summary: the build tag, your browser's user-agent line, the capability panel above, the storage line, which model is loaded, and the last events (model opened, download cancelled, reply finished, and so on) with timings. It never includes message text, prompts or notes, and nothing is sent anywhere unless you paste it into a message yourself.</p>
           <h3>Clearing space</h3>
           <p>Remove models from the model sheet (downloaded models in the footer, <em>Your models</em> on each card), or clear this site's data in your browser settings. Clearing site data also removes your chats and any saved <em>Your models</em>. Private/incognito windows keep models only until the window is closed.</p>
         </section>
@@ -269,8 +281,8 @@ tokenizer = AutoTokenizer.from_pretrained("path/to/kiln_adapter")</code></pre>
               </thead>
               <tbody>
                 <tr><td>Phones &amp; older iPads<br><span class="doc-small">under 4 GB RAM</span></td><td>0.36B&ndash;0.6B: SmolLM2 360M, Qwen2.5 0.5B, Qwen3 0.6B</td><td><strong>Q4_K_M</strong></td><td class="num">0.3&ndash;0.5 GB file<br>~0.4&ndash;0.7 GB RAM</td></tr>
-                <tr><td>Modern iPads (M1/M2/M4) &amp; laptops<br><span class="doc-small">about 8 GB RAM</span></td><td>1.5B&ndash;1.7B: Qwen2.5 1.5B, Qwen3 1.7B, SmolLM2 1.7B</td><td><strong>Q4_K_M</strong></td><td class="num">~1.1 GB file<br>~1.5 GB RAM</td></tr>
-                <tr><td>Modern iPads &amp; laptops, squeezing a bigger model in</td><td>3B&ndash;4B: Qwen2.5 3B, Qwen3 4B, Phi-3.5 mini 3.8B</td><td><strong>Q3_K_M or IQ3_XS</strong></td><td class="num">~1.4&ndash;1.9 GB file<br>~1.9&ndash;2.6 GB RAM</td></tr>
+                <tr><td>Modern iPads (M1/M2/M4) &amp; laptops<br><span class="doc-small">about 8 GB RAM</span></td><td>1.5B&ndash;1.7B: Qwen2.5 1.5B, Qwen3 1.7B, SmolLM2 1.7B</td><td><strong>Q3_K_M</strong> (default)</td><td class="num">~0.8&ndash;0.9 GB file<br>~1.1&ndash;1.2 GB RAM</td></tr>
+                <tr><td>Modern iPads &amp; laptops, squeezing a bigger model in</td><td>3B&ndash;4B: Qwen2.5 3B, Qwen3 4B, Phi-3.5 mini 3.8B</td><td><strong>Q3_K_M</strong> (default) or <strong>IQ3_XS</strong> (manual &ldquo;Ultra-Compact (iPad Squeeze)&rdquo;)</td><td class="num">~1.4&ndash;1.9 GB file<br>~1.9&ndash;2.6 GB RAM</td></tr>
                 <tr><td>Desktop apps<br><span class="doc-small">Ollama, LM Studio, llama.cpp</span></td><td>3B&ndash;4B</td><td><strong>Q4_K_M or Q8_0</strong></td><td class="num">2.1&ndash;2.5 GB (Q4_K_M)</td></tr>
                 <tr><td>Desktop apps, bigger models<br><span class="doc-small">7B&ndash;9B, adapter only</span></td><td>Qwen3 8B, Qwen2.5 7B, Qwen2.5 Coder 7B, Llama 3.1 8B, Mistral 7B v0.3, Gemma 2 9B</td><td><strong>LoRA GGUF</strong></td><td class="num">~45 MB adapter<br>+ the base model from Ollama</td></tr>
               </tbody>
@@ -278,8 +290,9 @@ tokenizer = AutoTokenizer.from_pretrained("path/to/kiln_adapter")</code></pre>
           </div>
           <ul class="prose-list">
             <li><strong>The Train page does the maths for you.</strong> Every model card updates its estimated file size and browser-RAM figure the moment you change <em>GGUF compression</em>, and anything under about 1.7 GB is marked as fitting most iPads. Compression is applied at export time, so try options on the cards before you press Start training.</li>
-            <li><strong>Q3_K_M and IQ3_XS are the iPad tricks.</strong> Q3_K_M makes a file about 24% smaller than Q4_K_M and IQ3_XS about 34% smaller. That turns a 2.1 GB 3B model into roughly 1.6 GB (Q3_K_M) or 1.4 GB (IQ3_XS), and a 2.5 GB 4B model into roughly 1.9 GB or 1.7 GB. Smaller quantisation can cost a little answer quality; for a 3B&ndash;4B model on an iPad it is usually worth it.</li>
-            <li><strong>Kiln Chat warns before trouble.</strong> Before opening a file over 1.4 GB on a phone or iPad (or over 2.3 GB on any browser) it asks for confirmation and shows the rough browser-RAM figure. Take the warning seriously: if Safari or Chrome reloads the tab, the model was simply too big for the device.</li>
+            <li><strong>The default switches with the model.</strong> Up to 1B the compression box starts on Q4_K_M, because those files are already under about 650 MB. From 1.5B up it switches to Q3_K_M automatically, even when you change your mind about the model, until you pick a compression yourself. Settings files and the recovery cell use the same rule when no compression is given.</li>
+            <li><strong>Q3_K_M and IQ3_XS are the iPad tricks.</strong> Q3_K_M makes a file about 24% smaller than Q4_K_M and IQ3_XS about 34% smaller. That turns a 2.1 GB 3B model into roughly 1.6 GB (Q3_K_M) or 1.4 GB (IQ3_XS), and a 2.5 GB 4B model into roughly 1.9 GB or 1.7 GB. Q3_K_M is the default for 1.5B and larger because standard block quantisation decodes faster on tablet and phone CPUs than IQ3_XS, whose lookup tables cost extra work on every token. IQ3_XS stays in the list as the manual <em>Ultra-Compact (iPad Squeeze)</em> choice for 3B&ndash;4B models. Smaller quantisation can cost a little answer quality; for a 3B&ndash;4B model on an iPad it is usually worth it.</li>
+            <li><strong>Kiln Chat warns before trouble.</strong> Before opening a file over 750 MB on a phone or iPad (or over 2.3 GB on any browser) it asks for confirmation and shows the rough page-memory figure. Around 650 MB is the comfortable ceiling for a browser tab on an iPad: that is why models up to 650 MB carry the <em>iPad &amp; Phone Safe</em> badge. Take the warning seriously: if Safari or Chrome reloads the tab, the model was simply too big for the device.</li>
             <li><strong>Exporting for a desktop app instead?</strong> Pick Q4_K_M (or Q8_0 for extra sharpness) and copy <code>kiln_model.gguf</code> into Ollama, LM Studio or any llama.cpp app &mdash; there is no browser-tab memory limit to work around. For 7B&ndash;9B models, put <code>kiln_adapter.gguf</code> and <code>Modelfile</code> in one folder and run <code>ollama create my-model -f Modelfile</code>: Ollama pulls the base model named in the Modelfile and layers your adapter on top.</li>
           </ul>
 
@@ -356,6 +369,6 @@ tokenizer = AutoTokenizer.from_pretrained("path/to/kiln_adapter")</code></pre>
     </div>
   </footer>
 
-  <script type="module" src="kiln-pages.js?v=20261230r"></script>
+  <script type="module" src="kiln-pages.js?v=20261231a"></script>
 </body>
 </html>

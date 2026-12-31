@@ -1595,15 +1595,15 @@ select.jb-input {
                       <div class="jb-field">
                         <label for="jb-quant">GGUF compression</label>
                         <select class="jb-input" id="jb-quant">
-                          <option value="Q4_K_M" selected>Q4_K_M &middot; standard</option>
-                          <option value="Q3_K_M">Q3_K_M &middot; smallest (best for iPads)</option>
+                          <option value="Q4_K_M" selected>Q4_K_M &middot; default for 1B &amp; smaller</option>
+                          <option value="Q3_K_M">Q3_K_M &middot; default for 1.5B+ (best for iPads)</option>
                           <option value="IQ4_XS">IQ4_XS &middot; small &amp; sharp</option>
-                          <option value="IQ3_XS">IQ3_XS &middot; tiniest (smallest files)</option>
+                          <option value="IQ3_XS">IQ3_XS &middot; Ultra-Compact (iPad Squeeze)</option>
                           <option value="IQ2_XS">IQ2_XS &middot; extreme (needs a good fit)</option>
                           <option value="Q8_0">Q8_0 &middot; sharper, bigger</option>
                           <option value="f16">f16 &middot; uncompressed</option>
                         </select>
-                        <p class="jb-hint">Used when the export box below is ticked.</p>
+                        <p class="jb-hint">Used when the export box below is ticked. Kiln picks Q4_K_M for 1B and smaller models, and switches to Q3_K_M from 1.5B up (about 24% smaller, and faster on tablets than IQ3_XS). Pick any option to override.</p>
                       </div>
                       <div class="jb-field jb-field-check">
                         <label class="jb-check"><input type="checkbox" id="jb-export" checked><span id="jb-export-label">Export a chat-ready <code>kiln_model.gguf</code> when training finishes</span></label>
@@ -2160,7 +2160,7 @@ const CFG_DEFAULTS = {
   max_len: 512,
   lora_r: 16,
   learning_rate: 0.0002,
-  quant_type: "Q4_K_M",
+  quant_type: "auto",
   export_gguf: true,
   system_prompt: "",
   assistant_name: "",
@@ -2691,7 +2691,7 @@ function applyPreset(p) {
     base_model: model, data_source: p.data, data_text: p.text || "",
     test_prompt: p.prompt, system_prompt: p.systemPrompt || "", assistant_name: "",
     epochs: p.epochs, max_len: p.maxlen,
-    lora_r: p.rank, learning_rate: p.lr, quant_type: "Q4_K_M", export_gguf: true,
+    lora_r: p.rank, learning_rate: p.lr, quant_type: "auto", export_gguf: true,
     title: p.title || "", train_mode: p.trainMode || "auto", auto_tune: p.autoTune !== false,
   });
   activePreset = p.id;
@@ -3023,7 +3023,9 @@ function applyConfig(cfg) {
   $("jb-maxlen").value = String(Math.min(1024, Math.max(128, Math.round((Number(c.max_len) || 512) / 128) * 128)));
   setRadio("lora_r", [8, 16, 32].includes(Number(c.lora_r)) ? Number(c.lora_r) : 16);
   $("jb-lr").value = LR_VALUES.includes(Number(c.learning_rate)) ? String(Number(c.learning_rate)) : "0.0002";
-  $("jb-quant").value = QUANT_TYPES.includes(c.quant_type) ? c.quant_type : "Q4_K_M";
+  quantAuto = c.quant_auto === true || c.quant_type === "auto" || !QUANT_TYPES.includes(c.quant_type);
+  const modelId = form.querySelector('input[name="base_model"]:checked')?.value || CFG_DEFAULTS.base_model;
+  $("jb-quant").value = quantAuto ? defaultQuantFor(modelId) : c.quant_type;
   $("jb-export").checked = c.export_gguf !== false;
   if ($("jb-all-turns")) $("jb-all-turns").checked = !!c.all_turns;
   if ($("jb-train-mode")) $("jb-train-mode").value = TRAIN_MODES.includes(c.train_mode) ? c.train_mode : "auto";
@@ -3053,7 +3055,9 @@ function readConfig() {
     max_len: Math.round(clamp("jb-maxlen", 128, adapter ? 512 : 1024, 512) / 128) * 128,
     lora_r: rank && [8, 16, 32].includes(Number(rank.value)) ? Number(rank.value) : 16,
     learning_rate: LR_VALUES.includes(Number($("jb-lr").value)) ? Number($("jb-lr").value) : (pref ? 0.00008 : adapter ? 0.0001 : 0.0002),
-    quant_type: adapter ? "Q4_K_M" : (QUANT_TYPES.includes($("jb-quant").value) ? $("jb-quant").value : "Q4_K_M"),
+    quant_type: adapter ? "Q4_K_M" : (quantAuto ? defaultQuantFor(baseId)
+      : (QUANT_TYPES.includes($("jb-quant").value) ? $("jb-quant").value : defaultQuantFor(baseId))),
+    quant_auto: adapter ? false : quantAuto,
     export_gguf: adapter ? true : !!$("jb-export").checked,
     all_turns: !pref && !!($("jb-all-turns") && $("jb-all-turns").checked),
     train_mode: trainMode,
@@ -3108,6 +3112,18 @@ function modelSize(id) {
   if (!mm) return 1;
   return mm[2].toUpperCase() === "M" ? Number(mm[1]) / 1000 : Number(mm[1]);
 }
+// Smart compression default: up to 1B the Q4_K_M file is already under about
+// 650 MB (iPad & Phone Safe). From 1.5B up the Q4_K_M file can pass 900 MB and
+// Safari closes the tab, so the default becomes Q3_K_M: about 24% smaller and
+// faster on tablet CPUs than IQ3_XS, which stays the manual "Ultra-Compact" pick.
+const QUANT_AUTO_MIN_B = 1.5;
+function quantDefaultFor(sizeB) {
+  return Number(sizeB) >= QUANT_AUTO_MIN_B ? "Q3_K_M" : "Q4_K_M";
+}
+function defaultQuantFor(id) {
+  return isAdapterModel(id) ? "Q4_K_M" : quantDefaultFor(modelSize(id));
+}
+let quantAuto = true;   // true until the user picks a compression by hand
 // Look at the loaded data: how many examples, what shape (answers, chats, code,
 // chosen/rejected pairs) and how long a typical example is in tokens.
 function analyzeData(text, bundled) {
@@ -3272,6 +3288,13 @@ function syncForm() {
   if (tune && lenInput) lenInput.value = String(Math.min(lenCap, Math.max(128, tune.maxlen)));
   $("jb-epochs-out").textContent = $("jb-epochs").value;
   $("jb-maxlen-out").textContent = $("jb-maxlen").value;
+  // Smart default while the user has not picked a compression: Q4_K_M up to 1B,
+  // Q3_K_M from 1.5B up. Re-runs whenever the base model changes.
+  const quantSel = $("jb-quant");
+  if (quantAuto) {
+    const wantQuant = adapter ? "Q4_K_M" : defaultQuantFor(picked || CFG_DEFAULTS.base_model);
+    if (quantSel.value !== wantQuant) quantSel.value = wantQuant;
+  }
   // 7B-9B models always export the LoRA GGUF + Modelfile (no full GGUF, no compression choice).
   $("jb-export").disabled = adapter;
   $("jb-quant").disabled = !$("jb-export").checked || adapter;
@@ -3378,7 +3401,7 @@ $("jb-settings-file").addEventListener("change", async (event) => {
   }
   let data = null;
   try { data = JSON.parse(await file.text()); } catch { data = null; }
-  const keys = ["base_model", "data_source", "epochs", "learning_rate", "lora_r", "max_len", "quant_type", "test_prompt", "system_prompt", "assistant_name", "data_text", "export_gguf", "title", "train_mode"];
+  const keys = ["base_model", "data_source", "epochs", "learning_rate", "lora_r", "max_len", "quant_type", "quant_auto", "test_prompt", "system_prompt", "assistant_name", "data_text", "export_gguf", "title", "train_mode"];
   if (!data || typeof data !== "object" || Array.isArray(data) || !keys.some((k) => k in data)) {
     settingsNote("Could not read that file. Choose a kiln_settings.json saved from this page.", "bad");
     return;
@@ -3387,7 +3410,7 @@ $("jb-settings-file").addEventListener("change", async (event) => {
   const { modelMissing } = applyConfig({
     base_model: data.base_model, data_source: data.data_source, data_text: data.data_text,
     test_prompt: data.test_prompt, system_prompt: data.system_prompt, assistant_name: data.assistant_name, epochs: data.epochs, max_len: data.max_len, lora_r: data.lora_r,
-    learning_rate: data.learning_rate, quant_type: data.quant_type, export_gguf: data.export_gguf,
+    learning_rate: data.learning_rate, quant_type: data.quant_type, quant_auto: data.quant_auto === true, export_gguf: data.export_gguf,
     title: savedTitle, train_mode: data.train_mode, auto_tune: false,
   });
   activePreset = PRESETS.some((p) => p.id === data.preset) ? data.preset : "";
@@ -3436,6 +3459,8 @@ function onFormEdit(event) {
   if (t && (t.id === "jb-settings-file" || t.id === "jb-data-file")) return;
   // A hand edit on a tuned control switches auto-tune off so the user's choice is kept.
   if (t && !applyingTune && (t.id === "jb-epochs" || t.id === "jb-lr" || t.id === "jb-maxlen" || t.id === "jb-train-mode" || t.name === "lora_r")) setAutoTune(false);
+  // Picking a compression by hand stops the size-based default from overwriting it.
+  if (t && t.id === "jb-quant") quantAuto = false;
   if (activePreset) { activePreset = ""; renderPresetState(); }
   syncForm();
 }
