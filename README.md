@@ -20,7 +20,7 @@ Kiln is officially graduating from a feral solo lab experiment and **merging dir
 
 Right now, Prisma AI survives the *Free-Tier Hunger Games* by parkouring across 40+ free cloud APIs (Cloudflare, OpenRouter, Kilo, OVHcloud, Puter ☁️🤸) like a raccoon dodging laser beams. Soon, when your Wi-Fi dies inside a Tuen Mun MTR tunnel 🚇📵 or every free cloud provider on Earth decides to take a synchronized group nap at 3:00 PM 😴💀, **Prisma AI will summon Kiln's local in-browser `wllama` engine from the shadows as the ultimate offline backup**—giving you unstoppable hybrid cloud + local AI for **\$0.00** 🏆.
 
-*(Bonus lore: Even **`PRISMA-CORE-MICRO`** is being fine-tuned on Unsloth next 🛸!)*
+*(Bonus lore: Even **`PRISMA-CORE-MICRO`** is being fine-tuned next 🛸!)*
 
 ---
 
