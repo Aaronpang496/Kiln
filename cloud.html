@@ -1474,7 +1474,7 @@ select.jb-input {
                     <span class="tr-card-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 3.5 7.2 12 11.4l8.5-4.2L12 3Z"/><path d="M3.5 12 12 16.2 20.5 12"/><path d="M3.5 16.6 12 20.8l8.5-4.2"/></svg></span>
                     <div>
                       <h3>Model</h3>
-                      <p>The open chat model that gets fine-tuned. The two small ones open on a phone; bigger Colab GPU models (1.5B, 1.7B, 3B) appear here when you are connected to Kiln Studio.</p>
+                      <p>The open chat model that gets fine-tuned. The two small ones open on a phone; bigger Colab GPU models (up to 9B) appear here when you are connected to Kiln Studio. Models of 7B and up train on the Colab GPU and export a small LoRA adapter for desktop apps instead of a browser-ready GGUF.</p>
                     </div>
                   </header>
                   <div class="tr-models" role="radiogroup" aria-label="Base model">
@@ -1497,8 +1497,9 @@ select.jb-input {
                       <span class="tr-radio" aria-hidden="true"></span>
                     </label>
                   </div>
-                  <!-- Bigger models (1.5B–3B) are added here by train.js when Kiln Studio answers. -->
+                  <!-- Bigger models (1.5B–9B) are added here by train.js when Kiln Studio answers. -->
                   <div class="tr-models tr-models-extra" id="jb-extra-models" role="radiogroup" aria-label="Bigger models from Kiln Studio" hidden></div>
+                  <p class="jb-hint" id="jb-adapter-note" hidden></p>
                 </article>
 
                 <!-- Dataset -->
@@ -1515,13 +1516,13 @@ select.jb-input {
                     <label class="jb-seg-opt"><input type="radio" name="data_source" value="upload"><span>My own CSV / JSON</span></label>
                   </div>
                   <p class="jb-hint only-bundled">40 sample questions and answers about Kiln &mdash; enough for a real first run. No file needed.</p>
-                  <p class="jb-hint only-upload">Upload a file or paste CSV (with a header row like <code>question,answer</code>) or JSON chat examples &mdash; JSON Lines and most common chat formats work too. Up to <strong>2 MB</strong> per run. They go straight to your Colab session. <a href="docs.html#datasets">Accepted formats</a>.</p>
+                  <p class="jb-hint only-upload">Upload a file or paste CSV (with a header row like <code>question,answer</code>), JSON chat examples, or preference pairs with <code>prompt,chosen,rejected</code> columns &mdash; JSON Lines and most common chat formats work too. Up to <strong>2 MB</strong> per run. They go straight to your Colab session. <a href="docs.html#datasets">Accepted formats</a>.</p>
                   <div class="tr-upload-row only-upload">
                     <label class="btn btn-small tr-upload-btn" for="jb-data-file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>Upload a file</label>
                     <input class="tr-file-input" id="jb-data-file" type="file" accept=".csv,.json,.jsonl,.ndjson,.tsv,.txt,text/csv,text/plain,application/json">
                     <span class="jb-hint" id="jb-data-file-note" role="status">CSV, JSON, JSONL or plain text</span>
                   </div>
-                  <textarea class="jb-input tr-data-text only-upload" id="jb-data-text" rows="5" spellcheck="false" autocomplete="off" aria-label="Training examples" placeholder="&hellip;or paste them here:&#10;question,answer&#10;&quot;What is Kiln?&quot;,&quot;A private AI workspace.&quot;"></textarea>
+                  <textarea class="jb-input tr-data-text only-upload" id="jb-data-text" rows="5" spellcheck="false" autocomplete="off" aria-label="Training examples" placeholder="&hellip;or paste them here:&#10;question,answer&#10;&quot;How do I boil an egg?&quot;,&quot;6 minutes for a runny yolk, 9 for a firm one.&quot;"></textarea>
                 </article>
 
                 <!-- Parameters -->
@@ -1540,6 +1541,20 @@ select.jb-input {
 
                   <div class="jb-form-grid tr-params">
                     <div class="jb-field">
+                      <label for="jb-train-mode">Training style</label>
+                      <select class="jb-input" id="jb-train-mode">
+                        <option value="auto" selected>Auto &middot; ORPO when the data has chosen / rejected</option>
+                        <option value="sft">Standard fine-tune (answers only)</option>
+                        <option value="orpo">ORPO reward alignment (chosen vs. rejected)</option>
+                        <option value="simpo">SimPO reward alignment (no reference)</option>
+                      </select>
+                      <p class="jb-hint">Preference data has a prompt, a chosen answer and a rejected answer per row. Auto switches to ORPO alignment when at least four pairs are found; standard fine-tuning trains on the chosen answers only.</p>
+                    </div>
+                    <div class="jb-field jb-field-check">
+                      <label class="jb-check"><input type="checkbox" id="jb-autotune" checked><span><strong>Auto-tune</strong> for my model, data and device</span></label>
+                      <p class="jb-hint">Fills in epochs, learning rate, LoRA rank, max length and training style from the model you picked, the size and shape of your data (answers, chats, code or chosen/rejected pairs) and your device. Change one of them by hand and auto-tune switches off.</p>
+                    </div>
+                    <div class="jb-field">
                       <div class="jb-field-top"><label for="jb-epochs">Epochs</label><output id="jb-epochs-out" for="jb-epochs">8</output></div>
                       <input class="jb-range" id="jb-epochs" type="range" min="1" max="30" step="1" value="8">
                       <p class="jb-hint">How many times the model reads your examples. Eight is a good default; go up to 30 for more steps on a bigger file (it takes that many times longer). The preview shows the total steps.</p>
@@ -1548,6 +1563,7 @@ select.jb-input {
                     <div class="jb-field">
                       <label for="jb-lr">Learning rate</label>
                       <select class="jb-input" id="jb-lr">
+                        <option value="0.00008">0.00008 &middot; gentlest (preference alignment)</option>
                         <option value="0.0001">0.0001 &middot; gentle</option>
                         <option value="0.0002" selected>0.0002 &middot; default</option>
                         <option value="0.0005">0.0005 &middot; quicker</option>
@@ -1590,7 +1606,7 @@ select.jb-input {
                         <p class="jb-hint">Used when the export box below is ticked.</p>
                       </div>
                       <div class="jb-field jb-field-check">
-                        <label class="jb-check"><input type="checkbox" id="jb-export" checked><span>Export a chat-ready <code>kiln_model.gguf</code> when training finishes</span></label>
+                        <label class="jb-check"><input type="checkbox" id="jb-export" checked><span id="jb-export-label">Export a chat-ready <code>kiln_model.gguf</code> when training finishes</span></label>
                       </div>
                       <div class="jb-field">
                         <label for="jb-timeout">Check-in timeout (s)</label>
@@ -1625,7 +1641,12 @@ select.jb-input {
                     </div>
                     <div class="jb-field">
                       <label for="jb-prompt">Test prompt</label>
-                      <input class="jb-input" id="jb-prompt" type="text" maxlength="200" value="What is Kiln?" autocomplete="off" spellcheck="false">
+                      <input class="jb-input" id="jb-prompt" type="text" maxlength="200" value="How do I stay focused while studying?" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="jb-field">
+                      <label for="jb-name">Assistant name <span class="jb-opt">optional</span></label>
+                      <input class="jb-input" id="jb-name" type="text" maxlength="40" placeholder="e.g. Max, Nova, Aria" autocomplete="off">
+                      <p class="jb-hint">What the model should call itself. Added as &ldquo;Your name is &hellip;&rdquo; in front of the system prompt for training, the test prompt and run-card chat. Leave empty and it has no name.</p>
                     </div>
                     <div class="jb-field">
                       <label for="jb-system">System prompt <span class="jb-opt">optional</span></label>
@@ -1851,7 +1872,7 @@ select.jb-input {
               <summary>Good to know</summary>
               <div class="jb-fold-body">
                 <p><strong>Training runs on a free GPU, not in this browser tab.</strong> With <strong>Kiln Studio</strong> (the link printed by <code>kiln_studio.ipynb</code> in Colab) the run happens inside your Colab session: you can close or reload this page and reopen it from the same link while the Colab session is running. Closing the Colab tab only disconnects your browser: Colab usually keeps the session and any run going in the background for a while, then ends it, so the link can keep working for a time. <strong>Runtime → Stop session</strong> ends the studio and any run straight away. Background <strong>Kaggle</strong> runs keep going after you close everything.</p>
-                <p><strong>Kiln Studio runs one job at a time.</strong> A new run waits in the queue until the one before it finishes. When it finishes, download <code>kiln_model.gguf</code> under Files and open it in Chat with <strong>GGUF file</strong>; files download straight from your Colab session.</p>
+                <p><strong>Kiln Studio runs one job at a time.</strong> A new run waits in the queue until the one before it finishes. When it finishes, download <code>kiln_model.gguf</code> under Files and open it in Chat with <strong>GGUF file</strong>; files download straight from your Colab session. For 7B&ndash;9B models the export is a small LoRA file (<code>kiln_adapter.gguf</code>) plus a <code>Modelfile</code>: chat on the run card, or run <code>ollama create my-model -f Modelfile</code> with both files in one folder on a computer.</p>
                 <p><strong>Long runs and the Colab session clock.</strong> The Current Run tab shows how long the Colab session has been running and roughly how much time is probably left &mdash; an estimate only, because free Colab ends a session about 12 hours after it starts and often drops it much sooner (15 to 30 minutes is common). To keep a long run from being lost, Kiln plans for a session length you choose: <strong>My Colab session usually lasts about</strong> on the session clock card, or the <code>SESSION_MINUTES</code> field at the top of the notebook&rsquo;s Start cell. The page remembers your choice in this browser and applies it to every new session; the default is 30 minutes. Kiln keeps extra time free for the test prompt, the adapter zip and the GGUF export. If the run&rsquo;s measured pace says the remaining steps would not fit, it shortens the run (whole epochs at a time when possible), stops at the step reached, and still saves <code>kiln_adapter.zip</code> and exports <code>kiln_model.gguf</code>. The log, the result line and the step count on the run card say when this happened. A run can still be cut off if Colab ends the session sooner than usual, so save a finished model to Chat or download it soon after it finishes.</p>
                 <p><strong>Run again</strong> repeats a finished or cancelled Studio run from the start. Background runs can resume from their newest checkpoint: the LoRA adapter weights plus the epoch and step reached are restored (optimizer state and the learning-rate schedule start fresh).</p>
                 <p><strong>Your run list lives in this browser only.</strong> Clearing site data hides your runs and the Studio link/key from this page. Each run gets its own private token, so runs are never listed publicly. The Studio link carries a private session key &mdash; don&rsquo;t share it while the Colab runtime is on.</p>
@@ -2134,7 +2155,7 @@ const CFG_DEFAULTS = {
   base_model: "Qwen/Qwen2.5-0.5B-Instruct",
   data_source: "bundled",
   data_text: "",
-  test_prompt: "What is Kiln?",
+  test_prompt: "How do I stay focused while studying?",
   epochs: 8,
   max_len: 512,
   lora_r: 16,
@@ -2142,8 +2163,12 @@ const CFG_DEFAULTS = {
   quant_type: "Q4_K_M",
   export_gguf: true,
   system_prompt: "",
+  assistant_name: "",
   all_turns: false,
+  train_mode: "auto",
 };
+const TRAIN_MODES = ["auto", "sft", "orpo", "simpo"];
+const LR_VALUES = [0.00008, 0.0001, 0.0002, 0.0005];
 // Phone-safe base models only: both fit on a free T4 and export a GGUF under
 // 500 MB that opens in a browser tab on a phone.
 const MODELS = ["Qwen/Qwen2.5-0.5B-Instruct", "HuggingFaceTB/SmolLM2-360M-Instruct"];
@@ -2161,7 +2186,30 @@ const MODEL_LABELS = {
   "Qwen/Qwen3-1.7B": "Qwen3 1.7B",
   "Qwen/Qwen3-4B": "Qwen3 4B",
   "microsoft/Phi-3.5-mini-instruct": "Phi-3.5 mini 3.8B",
+  "unsloth/Llama-3.2-1B-Instruct": "Llama 3.2 1B",
+  "unsloth/gemma-2-2b-it": "Gemma 2 2B",
+  "unsloth/Llama-3.2-3B-Instruct": "Llama 3.2 3B",
+  "Qwen/Qwen3-8B": "Qwen3 8B",
+  "Qwen/Qwen2.5-7B-Instruct": "Qwen2.5 7B",
+  "Qwen/Qwen2.5-Coder-7B-Instruct": "Qwen2.5 Coder 7B",
+  "unsloth/Meta-Llama-3.1-8B-Instruct": "Llama 3.1 8B",
+  "mistralai/Mistral-7B-Instruct-v0.3": "Mistral 7B v0.3",
+  "unsloth/gemma-2-9b-it": "Gemma 2 9B",
 };
+// 7B-9B "adapter-only" model ids (the Studio server also flags them with `adapter_only`):
+// 4-bit training, run-card chat, and a small LoRA GGUF + Modelfile export (no full merge).
+const ADAPTER_ONLY_MODELS = new Set([
+  "Qwen/Qwen3-8B", "Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "unsloth/Meta-Llama-3.1-8B-Instruct", "mistralai/Mistral-7B-Instruct-v0.3", "unsloth/gemma-2-9b-it",
+]);
+function isAdapterModel(id) {
+  if (!id) return false;
+  const extra = EXTRA_MODELS.find((m) => m && m.id === id);
+  if (extra && extra.adapter_only) return true;
+  if (ADAPTER_ONLY_MODELS.has(id)) return true;
+  const radio = form && [...form.querySelectorAll('input[name="base_model"]')].find((i) => i.value === id);
+  return !!(radio && radio.dataset.adapterOnly === "1");
+}
 // Biggest training text accepted from the Dataset box / uploaded file (same limit as Kiln Studio).
 const DATA_MAX_CHARS = 2000000;
 // GGUF compression choices and rough size factors relative to Q4_K_M.
@@ -2182,6 +2230,12 @@ function selectedModelMb() {
 function updateQuantEstimates(quant) {
   const q = QUANT_TYPES.includes(quant) ? quant : "Q4_K_M";
   for (const span of document.querySelectorAll(".tr-model-meta[data-gguf-mb]")) {
+    if (span.dataset.adapterOnly === "1") {
+      // 7B-9B tier: no full GGUF is built here, so compression does not apply.
+      span.textContent = (span.dataset.params ? span.dataset.params + " parameters \u00b7 " : "")
+        + "LoRA adapter about 45 MB \u00b7 runs on a computer (Ollama / LM Studio) \u00b7 too large for a browser tab";
+      continue;
+    }
     const info = sizeForQuant(span.dataset.ggufMb, q);
     const ramText = info.ram >= 1 ? "~" + info.ram.toFixed(1) + " GB" : "~" + Math.max(100, Math.round(info.ram * 1000)) + " MB";
     const ipad = info.mb <= 1700 ? " \u00b7 fits most iPads" : "";
@@ -2200,14 +2254,18 @@ function renderExtraModels(models) {
   box.hidden = EXTRA_MODELS.length === 0;
   for (const m of EXTRA_MODELS) {
     MODEL_LABELS[m.id] = m.label || String(m.id).split("/").pop();
+    const isAdapter = !!m.adapter_only;
     const label = el("label", { class: "tr-model" },
-      el("input", { type: "radio", name: "base_model", value: m.id }),
+      el("input", { type: "radio", name: "base_model", value: m.id, "data-adapter-only": isAdapter ? "1" : null }),
       el("span", { class: "tr-model-body" },
         el("span", { class: "tr-model-top" },
           el("b", { text: MODEL_LABELS[m.id] }),
           m.tag ? el("em", { class: "tr-tag tr-tag-quiet", text: m.tag }) : null),
-        el("span", { class: "tr-model-meta", "data-params": m.params || "", "data-gguf-mb": String(m.gguf_mb || "") }),
-        el("span", { class: "tr-model-desc", text: m.desc || "A larger model that trains in your Colab session." })),
+        el("span", { class: "tr-model-meta", "data-params": m.params || "", "data-gguf-mb": String(m.gguf_mb || ""),
+                     "data-adapter-only": isAdapter ? "1" : null, "data-adapter-mb": isAdapter ? String(m.gguf_mb || "") : null }),
+        el("span", { class: "tr-model-desc", text: m.desc || (isAdapter
+          ? "A 7B-9B model: trains in 4-bit on the Colab GPU, chats on the run card, and exports a LoRA adapter for Ollama / LM Studio."
+          : "A larger model that trains in your Colab session.") })),
       el("span", { class: "tr-radio", "aria-hidden": "true" }));
     box.append(label);
   }
@@ -2239,188 +2297,228 @@ const el = (tag, attrs = {}, ...kids) => {
 /* ------------------------------------------------------------- example presets */
 // Ready-made projects: one tap fills in the model, data, prompt, run name and a
 // few settings. "upload" presets carry their own small dataset as text.
+// Coding sample: 48 real debugging chats (user + assistant with a short <think> block).
+// Stored as a JSON string so backticks and ${ in the code examples stay harmless.
+const CODING_JSONL = "{\"messages\":[{\"role\":\"user\",\"content\":\"yo my code works on laptop chrome but breaks on iPad safari, why is safari like this??\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eUser is frustrated and casual. Match their energy with a quick, practical checklist of classic Safari/iOS WebKit gotchas.\u003c/think\u003e\\n\\nSafari (WebKit) is stricter than Chrome on a few specific things—check these first:\\n\\n1. **Audio unlock:** Safari blocks `AudioContext` and `\u003caudio\u003e.play()` until the user taps the screen. Create/resume your audio inside a `pointerdown` or `click` handler.\\n2. **`100vh` overflow:** iPad's address bar makes `100vh` taller than the visible screen. Use `100dvh` instead.\\n3. **Touch scrolling/zooming:** Add `touch-action: none;` on your `\u003ccanvas\u003e` and `user-select: none;` on buttons so dragging doesn't highlight text or bounce the page.\\n4. **Regex lookbehinds / new JS features:** Avoid bleeding-edge APIs without a quick fallback.\\n\\nIf it's throwing a blank screen, paste the first red error line from Safari Web Inspector (or a quick `try/catch` alert) and we'll nail it.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Explain delta time (dt) like I'm 12.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eKeep it intuitive, punchy, and relatable with a simple analogy.\u003c/think\u003e\\n\\nImagine you're running a race, and a friend takes photos of you:\\n* On a fast phone (**120 FPS**), they snap 120 photos per second.\\n* On a slow phone (**30 FPS**), they snap 30 photos per second.\\n\\nIf your game says *\\\"move 5 pixels every photo\\\"*, the fast phone moves you **4× faster** than the slow phone.\\n\\n**Delta time (`dt`)** is just how many seconds passed since the last photo. If you instead say *\\\"move `300 * dt` pixels\\\"*, you move **300 pixels per second** no matter how fast or slow the phone is.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Compare `localStorage` vs `sessionStorage` in 3 lines.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eUser wants a super crisp 3-line comparison.\u003c/think\u003e\\n\\n* **`localStorage`:** Stays saved forever until cleared—use it for high scores, unlocks, and settings.\\n* **`sessionStorage`:** Wipes automatically when the browser tab closes—use it for temporary run state.\\n* **Both:** Store strings only, so wrap objects with `JSON.stringify()` / `JSON.parse()`.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How does gravity turn a rocket into an orbit instead of pulling it straight down?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eGive a crisp Newton's cannonball explanation.\u003c/think\u003e\\n\\nA rocket in orbit **is** constantly falling toward Earth—it's just moving sideways so fast that the Earth curves away beneath it at the exact same rate.\\n\\nAt low Earth orbit (around 400 km up), you need about **7.8 km/s** of sideways speed. That's why rockets curve sideways shortly after launch instead of flying straight up forever.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"What's the difference between `==` and `===` in JavaScript?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eShort, clear answer with a classic gotcha example.\u003c/think\u003e\\n\\n* **`==` (loose):** Converts types before comparing, so `0 == \\\"0\\\"` and `0 == false` are both `true`.\\n* **`===` (strict):** Checks both **value and type**, so `0 === \\\"0\\\"` is `false`.\\n\\nAlways default to `===` and `!==` to avoid sneaky bugs.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Why does `0.1 + 0.2 === 0.3` return `false` in JS and Python?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eExplain IEEE-754 binary floating point concisely and give the practical comparison fix.\u003c/think\u003e\\n\\nComputers store decimals in **binary (base 2)** using IEEE-754 floating-point math. Just like `1/3` is repeating (`0.3333...`) in base 10, `0.1` and `0.2` are repeating decimals in binary, so adding them leaves a tiny rounding dust (`0.30000000000000004`).\\n\\n**Fix:** Compare with a tiny tolerance (`Math.abs(a - b) \u003c 1e-6`) or format for display with `.toFixed(2)`.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"My player keeps getting stuck inside walls when moving diagonally. Here's my code:\\n```js\\nplayer.x += vx * dt;\\nplayer.y += vy * dt;\\nif (hitWall(player)) {\\n  player.x -= vx * dt;\\n  player.y -= vy * dt;\\n}\\n```\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eClassic combined-axis resolution bug. Moving both X and Y before checking collision prevents sliding along walls. Split into separate X and Y passes.\u003c/think\u003e\\n\\nChecking X and Y together means hitting a wall on one axis cancels **both** movements—so the player freezes instead of sliding.\\n\\n**Fix — Resolve X and Y separately:**\\n```js\\n// 1. Move & resolve X\\nplayer.x += vx * dt;\\nif (hitWall(player)) {\\n  player.x -= vx * dt;\\n  vx = 0;\\n}\\n\\n// 2. Move & resolve Y\\nplayer.y += vy * dt;\\nif (hitWall(player)) {\\n  player.y -= vy * dt;\\n  vy = 0;\\n}\\n```\\nNow hitting a vertical wall stops horizontal movement while letting you slide smoothly up and down.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"My jump button works on laptop, but on iPad my character only jumps after I lift my finger, and double-tapping zooms the page.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eReplace click with pointerdown for instant response and disable Safari touch gestures on the button/canvas.\u003c/think\u003e\\n\\n`click` fires on **release** and triggers iOS tap-zoom detection. Switch to **`pointerdown`** and lock touch gestures in CSS:\\n\\n```css\\n#jumpBtn, canvas {\\n  touch-action: none;\\n  user-select: none;\\n  -webkit-user-select: none;\\n}\\n```\\n```js\\ndocument.getElementById('jumpBtn').addEventListener('pointerdown', (e) =\u003e {\\n  e.preventDefault();\\n  triggerJump();\\n});\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Why does my `setInterval` enemy spawner suddenly spawn 50 enemies at once when I switch back to the game tab?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eBrowsers throttle timers in background tabs and fire queued callbacks or huge delta-time jumps on return. Switch to an accumulator timer inside requestAnimationFrame with a dt clamp.\u003c/think\u003e\\n\\nBrowsers throttle `setInterval` in background tabs, so timers bunch up when you return. Instead of `setInterval`, drive spawning with a **clamped delta-time timer inside your game loop**:\\n\\n```js\\nlet spawnTimer = 0;\\nconst SPAWN_EVERY = 1.2; // seconds\\n\\nfunction update(dt) {\\n  // In loop(), clamp dt = Math.min((now - lastTime) / 1000, 0.05);\\n  spawnTimer += dt;\\n  if (spawnTimer \u003e= SPAWN_EVERY) {\\n    spawnTimer -= SPAWN_EVERY;\\n    spawnEnemy();\\n  }\\n}\\n```\\nZero bursts when switching tabs, and spawning automatically pauses whenever your game pauses.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Fix this high-score loader—it turns `NaN` or crashes the first time someone opens my game:\\n```js\\nlet best = JSON.parse(localStorage.getItem('best')).score;\\n```\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eOn first visit localStorage returns null, so JSON.parse(null).score throws a TypeError. Wrap in try/catch with safe fallback.\u003c/think\u003e\\n\\nOn a new player's first visit, `localStorage.getItem('best')` returns `null`—reading `.score` on `null` throws a `TypeError`.\\n\\n**Safe loader:**\\n```js\\nfunction loadBest() {\\n  try {\\n    const data = JSON.parse(localStorage.getItem('best'));\\n    return Number.isFinite(data?.score) ? data.score : 0;\\n  } catch {\\n    return 0;\\n  }\\n}\\n\\nlet best = loadBest();\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"My Canvas game looks blurry on iPad Retina screens. How do I make it razor sharp?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eScale canvas backing store by clamped devicePixelRatio while keeping CSS size in logical pixels.\u003c/think\u003e\\n\\nYou need to multiply the canvas's internal pixel resolution by `devicePixelRatio` (clamped to `2` for performance), then scale the drawing context:\\n\\n```js\\nfunction resizeCanvas(canvas, ctx, logicalW, logicalH) {\\n  const dpr = Math.min(window.devicePixelRatio || 1, 2);\\n  canvas.width = logicalW * dpr;\\n  canvas.height = logicalH * dpr;\\n  canvas.style.width = logicalW + 'px';\\n  canvas.style.height = logicalH + 'px';\\n  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);\\n}\\n```\\nUse `logicalW`/`logicalH` for all your physics coordinates—everything stays sharp without changing game math.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Python error: `IndexError: list index out of range` in:\\n```python\\nfor i in range(len(items)):\\n    if items[i] \u003c 0:\\n        items.pop(i)\\n```\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eMutating a list while iterating over fixed range(len(items)) causes IndexError once items shrink. Recommend list comprehension.\u003c/think\u003e\\n\\n`range(len(items))` locks in the **original** list length. When `items.pop(i)` shrinks the list, later values of `i` go past the end.\\n\\n**Cleanest Python fix — list comprehension:**\\n```python\\nitems = [x for x in items if x \u003e= 0]\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Why is `async function getData()` returning `Promise { \u003cpending\u003e }` instead of my JSON?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eCaller forgot await or .then() when invoking an async function.\u003c/think\u003e\\n\\nEvery `async` function **always** returns a Promise. You need to `await` it inside another `async` function (or use `.then()`):\\n\\n```js\\nasync function run() {\\n  const data = await getData();\\n  console.log(data);\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Add coyote time and jump buffering to a 2D platformer so jumping feels crisp like Celeste.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eImplement coyoteTimer (grace period after leaving ledge) and jumpBufferTimer (remembers early jump tap before landing).\u003c/think\u003e\\n\\nTwo tiny timers make platformer controls feel instantly pro:\\n* **Coyote time:** Lets you jump for `0.12s` *after* walking off a ledge.\\n* **Jump buffer:** Remembers a jump press for `0.12s` *before* touching the ground.\\n\\n```js\\nlet coyoteTimer = 0;\\nlet jumpBufferTimer = 0;\\n\\n// On jump input:\\njumpBufferTimer = 0.12;\\n\\nfunction updatePlayer(dt) {\\n  if (player.onGround) coyoteTimer = 0.12;\\n  else coyoteTimer -= dt;\\n\\n  jumpBufferTimer -= dt;\\n\\n  if (jumpBufferTimer \u003e 0 && coyoteTimer \u003e 0) {\\n    player.vy = -520;\\n    player.onGround = false;\\n    coyoteTimer = 0;\\n    jumpBufferTimer = 0;\\n  }\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I add hitstop (impact freeze frames) and micro screen shake when a player lands a heavy attack?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eCombine a brief hitstop timer that skips entity updates with a decaying random camera offset in draw().\u003c/think\u003e\\n\\n```js\\nlet hitstop = 0;\\nlet shake = 0;\\n\\nfunction triggerImpact(freezeSec = 0.06, shakePx = 8) {\\n  hitstop = Math.max(hitstop, freezeSec);\\n  shake = Math.max(shake, shakePx);\\n}\\n\\nfunction update(dt) {\\n  if (shake \u003e 0) shake = Math.max(0, shake - 40 * dt);\\n  if (hitstop \u003e 0) {\\n    hitstop -= dt;\\n    return; // freeze physics for crisp impact feel\\n  }\\n  // normal update...\\n}\\n\\nfunction draw() {\\n  ctx.save();\\n  if (shake \u003e 0) {\\n    ctx.translate((Math.random() - 0.5) * 2 * shake, (Math.random() - 0.5) * 2 * shake);\\n  }\\n  // draw world...\\n  ctx.restore();\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a lightweight 2D camera follow with smooth lerp and map bounds clamping.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eUse frame-rate independent exponential smoothing for camera lerp and clamp to world boundaries.\u003c/think\u003e\\n\\n```js\\nconst cam = { x: 0, y: 0 };\\n\\nfunction updateCamera(dt, target, viewW, viewH, worldW, worldH) {\\n  const desiredX = target.x - viewW / 2;\\n  const desiredY = target.y - viewH / 2;\\n\\n  // Frame-rate independent smoothing\\n  const t = 1 - Math.exp(-8 * dt);\\n  cam.x += (desiredX - cam.x) * t;\\n  cam.y += (desiredY - cam.y) * t;\\n\\n  // Clamp inside world bounds\\n  cam.x = Math.max(0, Math.min(worldW - viewW, cam.x));\\n  cam.y = Math.max(0, Math.min(worldH - viewH, cam.y));\\n}\\n```\\nIn `draw()`, wrap your world rendering with `ctx.save(); ctx.translate(-cam.x, -cam.y); ... ctx.restore();` so your HUD stays pinned to the screen.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I fire a radial bullet ring and an aimed 3-way spread shot in a boss fight?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eShow reusable polar-coordinate spawn helpers for both radial ring and aimed spread shots.\u003c/think\u003e\\n\\n```js\\nfunction fireRing(x, y, count, speed, angleOffset = 0) {\\n  for (let i = 0; i \u003c count; i++) {\\n    const a = angleOffset + (Math.PI * 2 * i) / count;\\n    spawnBullet(x, y, Math.cos(a) * speed, Math.sin(a) * speed);\\n  }\\n}\\n\\nfunction fireSpread(x, y, targetX, targetY, count, spreadRad, speed) {\\n  const base = Math.atan2(targetY - y, targetX - x);\\n  for (let i = 0; i \u003c count; i++) {\\n    const offset = count === 1 ? 0 : spreadRad * (i / (count - 1) - 0.5);\\n    const a = base + offset;\\n    spawnBullet(x, y, Math.cos(a) * speed, Math.sin(a) * speed);\\n  }\\n}\\n```\\nIncrement `angleOffset` each wave to turn a plain ring into a spinning spiral pattern.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"My 200 enemies checking collision against 200 bullets is lagging (40,000 checks/frame). How do I speed it up with a spatial grid?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eShow a minimal uniform spatial hash grid using a Map keyed by cell coordinates.\u003c/think\u003e\\n\\nBucket enemies into a **spatial hash grid** so each bullet only checks its own cell and immediate neighbors:\\n\\n```js\\nconst CELL = 64;\\nconst grid = new Map();\\n\\nfunction rebuildGrid(enemies) {\\n  grid.clear();\\n  for (const e of enemies) {\\n    const cx = Math.floor(e.x / CELL);\\n    const cy = Math.floor(e.y / CELL);\\n    const key = `${cx},${cy}`;\\n    if (!grid.has(key)) grid.set(key, []);\\n    grid.get(key).push(e);\\n  }\\n}\\n\\nfunction queryNearby(x, y) {\\n  const cx = Math.floor(x / CELL);\\n  const cy = Math.floor(y / CELL);\\n  const out = [];\\n  for (let dx = -1; dx \u003c= 1; dx++) {\\n    for (let dy = -1; dy \u003c= 1; dy++) {\\n      const bucket = grid.get(`${cx + dx},${cy + dy}`);\\n      if (bucket) out.push(...bucket);\\n    }\\n  }\\n  return out;\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Add an invincible dash with ghost afterimages to my 2D action game.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eTrack dashTimer, dashCooldown, and spawn fading afterimage snapshots during the dash.\u003c/think\u003e\\n\\n```js\\nconst player = { x: 100, y: 100, dashTimer: 0, dashCd: 0, invuln: 0, dirX: 1, dirY: 0 };\\nconst ghosts = [];\\n\\nfunction startDash() {\\n  if (player.dashCd \u003e 0) return;\\n  player.dashTimer = 0.16;\\n  player.invuln = 0.2;\\n  player.dashCd = 0.7;\\n}\\n\\nfunction updateDash(dt) {\\n  player.dashCd = Math.max(0, player.dashCd - dt);\\n  player.invuln = Math.max(0, player.invuln - dt);\\n\\n  if (player.dashTimer \u003e 0) {\\n    player.dashTimer -= dt;\\n    player.x += player.dirX * 680 * dt;\\n    player.y += player.dirY * 680 * dt;\\n    ghosts.push({ x: player.x, y: player.y, alpha: 0.6 });\\n  }\\n\\n  for (let i = ghosts.length - 1; i \u003e= 0; i--) {\\n    ghosts[i].alpha -= 3.5 * dt;\\n    if (ghosts[i].alpha \u003c= 0) ghosts.splice(i, 1);\\n  }\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I build a wave manager with escalating difficulty and a boss every 5th wave?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eProvide a compact data-driven wave spawner that detects when the current wave is cleared and escalates enemy count/speed or spawns a boss.\u003c/think\u003e\\n\\n```js\\nlet wave = 0;\\nlet waveDelay = 0;\\n\\nfunction nextWave() {\\n  wave++;\\n  if (wave % 5 === 0) {\\n    spawnBoss(wave);\\n  } else {\\n    const count = 4 + wave * 2;\\n    const speed = 90 + wave * 12;\\n    for (let i = 0; i \u003c count; i++) {\\n      spawnEnemy({ speed, hp: 1 + Math.floor(wave / 3) });\\n    }\\n  }\\n}\\n\\nfunction updateWave(dt, enemiesLeft) {\\n  if (enemiesLeft === 0) {\\n    waveDelay += dt;\\n    if (waveDelay \u003e= 1.5) {\\n      waveDelay = 0;\\n      nextWave();\\n    }\\n  }\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Show a clean game state manager (`MENU`, `PLAYING`, `PAUSED`, `GAMEOVER`) so my restart never leaks old listeners or bullets.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eCentralize transitions in a setState helper and keep resetGame() strictly responsible for clearing arrays and timers.\u003c/think\u003e\\n\\n```js\\nlet state = 'MENU';\\n\\nfunction resetGame() {\\n  score = 0;\\n  enemies.length = 0;\\n  bullets.length = 0;\\n  player.hp = player.maxHp;\\n  player.x = 180;\\n  player.y = 420;\\n}\\n\\nfunction setState(next) {\\n  state = next;\\n  if (next === 'PLAYING') resetGame();\\n  updateUI(state);\\n}\\n\\nfunction update(dt) {\\n  if (state !== 'PLAYING') return; // freezes MENU, PAUSED, GAMEOVER\\n  // gameplay...\\n}\\n```\\nRegister event listeners **once** at startup and check `if (state === 'PLAYING')` inside them—never re-add listeners inside `resetGame()`.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I implement enemy knockback that decays smoothly instead of teleporting the enemy?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eSeparate knockback velocity (kbX, kbY) from AI movement velocity and apply exponential damping.\u003c/think\u003e\\n\\nAdd a separate **`kbX` / `kbY`** velocity pair and damp it down every frame:\\n\\n```js\\nfunction applyKnockback(enemy, fromX, fromY, force = 380) {\\n  const dx = enemy.x - fromX;\\n  const dy = enemy.y - fromY;\\n  const dist = Math.hypot(dx, dy) || 1;\\n  enemy.kbX = (dx / dist) * force;\\n  enemy.kbY = (dy / dist) * force;\\n}\\n\\nfunction updateEnemy(e, dt) {\\n  e.x += (e.vx + e.kbX) * dt;\\n  e.y += (e.vy + e.kbY) * dt;\\n  const damp = Math.exp(-10 * dt);\\n  e.kbX *= damp;\\n  e.kbY *= damp;\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a tiny seeded random number generator (Mulberry32) so my procedural dungeon levels can be replayed with the same seed.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eProvide Mulberry32, the standard tiny fast deterministic PRNG in JS.\u003c/think\u003e\\n\\n**Mulberry32** is 6 lines, fast, and deterministic for any integer seed:\\n\\n```js\\nfunction createRNG(seed) {\\n  return function() {\\n    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;\\n    let t = Math.imul(seed ^ (seed \u003e\u003e\u003e 15), 1 | seed);\\n    t = (t + Math.imul(t ^ (t \u003e\u003e\u003e 7), 61 | t)) ^ t;\\n    return ((t ^ (t \u003e\u003e\u003e 14)) \u003e\u003e\u003e 0) / 4294967296;\\n  };\\n}\\n\\nconst rng = createRNG(12345);\\nconsole.log(rng()); // always identical for seed 12345\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a clean Python function to flatten a nested list of arbitrary depth.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eUse a simple recursive generator so it's readable and handles any nesting depth.\u003c/think\u003e\\n\\n```python\\ndef flatten(nested):\\n    out = []\\n    for item in nested:\\n        if isinstance(item, list):\\n            out.extend(flatten(item))\\n        else:\\n            out.append(item)\\n    return out\\n\\nprint(flatten([1, [2, [3, 4]], 5]))  # [1, 2, 3, 4, 5]\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I debounce a search input in vanilla JavaScript so it doesn't fire on every keypress?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eStandard clearTimeout/setTimeout debounce helper.\u003c/think\u003e\\n\\n```js\\nfunction debounce(fn, delay = 250) {\\n  let timer;\\n  return (...args) =\u003e {\\n    clearTimeout(timer);\\n    timer = setTimeout(() =\u003e fn(...args), delay);\\n  };\\n}\\n\\ninput.addEventListener('input', debounce((e) =\u003e {\\n  filterGames(e.target.value);\\n}, 200));\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I center a card both horizontally and vertically in CSS with the least code?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eCSS Grid place-items: center is the cleanest 2-line solution.\u003c/think\u003e\\n\\n```css\\nbody {\\n  display: grid;\\n  place-items: center;\\n  min-height: 100dvh;\\n  margin: 0;\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Give me a quick Python one-liner to check if a file's JSONL lines are all valid JSON.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eLoop with line numbers so any broken row is immediately reported.\u003c/think\u003e\\n\\n```python\\nimport json\\n\\nwith open(\\\"train.jsonl\\\", encoding=\\\"utf-8\\\") as f:\\n    for i, line in enumerate(f, 1):\\n        json.loads(line)\\nprint(\\\"All lines valid JSON!\\\")\\n```\\nIf a line is broken, Python immediately throws `JSONDecodeError` with the exact line number.\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Build a complete single-file HTML5 boss dodger arena game ('Core Breaker') with fixed-timestep physics, pointer/keyboard movement, boss telegraph+charge FSM, dash with invulnerability, and zero external assets.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eCombine core game-dev standards into one clean, playable HTML file: fixed-timestep accumulator, DPR scaling, responsive pointer drag + WASD/Arrows, boss state machine (IDLE -\u003e TELEGRAPH -\u003e CHARGE -\u003e RECOVER), player dash with cooldown and afterimages, hitstop + screen shake, and clean restart.\u003c/think\u003e\\n\\nSave this as `core-breaker.html` and open it directly in Safari or Chrome:\\n\\n```html\\n\u003c!DOCTYPE html\u003e\\n\u003chtml lang=\\\"en\\\"\u003e\\n\u003chead\u003e\\n  \u003cmeta charset=\\\"UTF-8\\\"\u003e\\n  \u003cmeta name=\\\"viewport\\\" content=\\\"width=device-width, initial-scale=1.0, user-scalable=no\\\"\u003e\\n  \u003ctitle\u003eCore Breaker\u003c/title\u003e\\n  \u003cstyle\u003e\\n    * { box-sizing: border-box; margin: 0; padding: 0; }\\n    body {\\n      background: #070b14;\\n      color: #e2e8f0;\\n      font-family: system-ui, sans-serif;\\n      display: grid;\\n      place-items: center;\\n      min-height: 100dvh;\\n      overflow: hidden;\\n      touch-action: none;\\n      user-select: none;\\n      -webkit-user-select: none;\\n    }\\n    .wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }\\n    .hud { display: flex; gap: 20px; font-weight: 700; font-size: 0.95rem; }\\n    canvas {\\n      background: #0f172a;\\n      border: 2px solid #38bdf8;\\n      border-radius: 12px;\\n      max-width: 94vw;\\n      max-height: 74dvh;\\n      touch-action: none;\\n    }\\n    button {\\n      padding: 8px 18px;\\n      border: none;\\n      border-radius: 8px;\\n      background: #38bdf8;\\n      color: #070b14;\\n      font-weight: 700;\\n      cursor: pointer;\\n    }\\n  \u003c/style\u003e\\n\u003c/head\u003e\\n\u003cbody\u003e\\n  \u003cdiv class=\\\"wrap\\\"\u003e\\n    \u003cdiv class=\\\"hud\\\"\u003e\\n      \u003cspan\u003eHP: \u003cspan id=\\\"hp\\\"\u003e3\u003c/span\u003e\u003c/span\u003e\\n      \u003cspan\u003eScore: \u003cspan id=\\\"score\\\"\u003e0\u003c/span\u003e\u003c/span\u003e\\n      \u003cspan\u003eBest: \u003cspan id=\\\"best\\\"\u003e0\u003c/span\u003e\u003c/span\u003e\\n    \u003c/div\u003e\\n    \u003ccanvas id=\\\"c\\\" width=\\\"380\\\" height=\\\"500\\\"\u003e\u003c/canvas\u003e\\n    \u003cdiv style=\\\"display:flex;gap:10px;\\\"\u003e\\n      \u003cbutton id=\\\"dashBtn\\\"\u003eDASH (Space)\u003c/button\u003e\\n      \u003cbutton id=\\\"restartBtn\\\"\u003eRestart\u003c/button\u003e\\n    \u003c/div\u003e\\n  \u003c/div\u003e\\n\\n  \u003cscript\u003e\\n    const canvas = document.getElementById('c');\\n    const ctx = canvas.getContext('2d');\\n    const W = 380, H = 500;\\n    const dpr = Math.min(window.devicePixelRatio || 1, 2);\\n    canvas.width = W * dpr; canvas.height = H * dpr;\\n    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';\\n    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);\\n\\n    const hpEl = document.getElementById('hp');\\n    const scoreEl = document.getElementById('score');\\n    const bestEl = document.getElementById('best');\\n\\n    let best = 0;\\n    try { best = Number(localStorage.getItem('cb_best')) || 0; } catch {}\\n    bestEl.textContent = best;\\n\\n    let state, player, boss, bullets, ghosts, keys = {}, pointer = null, hitstop = 0, shake = 0, score = 0;\\n\\n    function reset() {\\n      state = 'PLAYING';\\n      score = 0; hitstop = 0; shake = 0;\\n      player = { x: W/2, y: H-80, r: 12, hp: 3, invuln: 0, dashT: 0, dashCd: 0, dx: 0, dy: -1 };\\n      boss = { x: W/2, y: 100, r: 28, state: 'IDLE', timer: 1.0, tx: W/2, ty: H-80, vx: 0, vy: 0 };\\n      bullets = []; ghosts = [];\\n      hpEl.textContent = player.hp; scoreEl.textContent = 0;\\n    }\\n\\n    function triggerDash() {\\n      if (state !== 'PLAYING' || player.dashCd \u003e 0) return;\\n      player.dashT = 0.14; player.dashCd = 0.8; player.invuln = Math.max(player.invuln, 0.22);\\n    }\\n\\n    window.addEventListener('keydown', e =\u003e {\\n      keys[e.key] = true;\\n      if (e.key === ' ') { e.preventDefault(); triggerDash(); }\\n    });\\n    window.addEventListener('keyup', e =\u003e keys[e.key] = false);\\n    canvas.addEventListener('pointerdown', e =\u003e pointer = { x: e.clientX, y: e.clientY });\\n    canvas.addEventListener('pointermove', e =\u003e { if (pointer) pointer = { x: e.clientX, y: e.clientY }; });\\n    window.addEventListener('pointerup', () =\u003e pointer = null);\\n    document.getElementById('dashBtn').addEventListener('pointerdown', e =\u003e { e.preventDefault(); triggerDash(); });\\n    document.getElementById('restartBtn').addEventListener('click', reset);\\n\\n    function update(dt) {\\n      if (state !== 'PLAYING') return;\\n      if (shake \u003e 0) shake = Math.max(0, shake - 45 * dt);\\n      if (hitstop \u003e 0) { hitstop -= dt; return; }\\n\\n      score += dt * 10; scoreEl.textContent = Math.floor(score);\\n      player.invuln = Math.max(0, player.invuln - dt);\\n      player.dashCd = Math.max(0, player.dashCd - dt);\\n\\n      let ix = 0, iy = 0;\\n      if (keys['ArrowLeft'] || keys['a']) ix -= 1;\\n      if (keys['ArrowRight'] || keys['d']) ix += 1;\\n      if (keys['ArrowUp'] || keys['w']) iy -= 1;\\n      if (keys['ArrowDown'] || keys['s']) iy += 1;\\n      if (pointer) {\\n        const r = canvas.getBoundingClientRect();\\n        const tx = (pointer.x - r.left) * (W / r.width);\\n        const ty = (pointer.y - r.top) * (H / r.height);\\n        const dx = tx - player.x, dy = ty - player.y;\\n        if (Math.hypot(dx, dy) \u003e 8) { ix = dx; iy = dy; }\\n      }\\n      const mag = Math.hypot(ix, iy);\\n      if (mag \u003e 0) { player.dx = ix / mag; player.dy = iy / mag; }\\n\\n      if (player.dashT \u003e 0) {\\n        player.dashT -= dt;\\n        player.x += player.dx * 560 * dt;\\n        player.y += player.dy * 560 * dt;\\n        ghosts.push({ x: player.x, y: player.y, a: 0.6 });\\n      } else if (mag \u003e 0) {\\n        player.x += player.dx * 220 * dt;\\n        player.y += player.dy * 220 * dt;\\n      }\\n      player.x = Math.max(player.r, Math.min(W - player.r, player.x));\\n      player.y = Math.max(player.r, Math.min(H - player.r, player.y));\\n\\n      // Boss FSM\\n      boss.timer -= dt;\\n      if (boss.state === 'IDLE' && boss.timer \u003c= 0) {\\n        boss.tx = player.x; boss.ty = player.y;\\n        boss.state = 'TELEGRAPH'; boss.timer = 0.55;\\n      } else if (boss.state === 'TELEGRAPH' && boss.timer \u003c= 0) {\\n        const dx = boss.tx - boss.x, dy = boss.ty - boss.y;\\n        const d = Math.hypot(dx, dy) || 1;\\n        boss.vx = (dx / d) * 440; boss.vy = (dy / d) * 440;\\n        boss.state = 'CHARGE'; boss.timer = 0.55;\\n      } else if (boss.state === 'CHARGE') {\\n        boss.x = Math.max(boss.r, Math.min(W - boss.r, boss.x + boss.vx * dt));\\n        boss.y = Math.max(boss.r, Math.min(H - boss.r, boss.y + boss.vy * dt));\\n        if (boss.timer \u003c= 0) {\\n          boss.state = 'RECOVER'; boss.timer = 0.8;\\n          for (let i = 0; i \u003c 8; i++) {\\n            const a = (Math.PI * 2 * i) / 8;\\n            bullets.push({ x: boss.x, y: boss.y, vx: Math.cos(a) * 165, vy: Math.sin(a) * 165, r: 5 });\\n          }\\n        }\\n      } else if (boss.state === 'RECOVER' && boss.timer \u003c= 0) {\\n        boss.state = 'IDLE'; boss.timer = 0.9;\\n      }\\n\\n      // Bullets & collisions\\n      for (let i = bullets.length - 1; i \u003e= 0; i--) {\\n        const b = bullets[i];\\n        b.x += b.vx * dt; b.y += b.vy * dt;\\n        if (b.x \u003c -10 || b.x \u003e W + 10 || b.y \u003c -10 || b.y \u003e H + 10) { bullets.splice(i, 1); continue; }\\n        if (player.invuln \u003c= 0 && Math.hypot(player.x - b.x, player.y - b.y) \u003c player.r + b.r) {\\n          damagePlayer(); bullets.splice(i, 1);\\n        }\\n      }\\n      if (player.invuln \u003c= 0 && Math.hypot(player.x - boss.x, player.y - boss.y) \u003c player.r + boss.r) {\\n        damagePlayer();\\n      }\\n      for (let i = ghosts.length - 1; i \u003e= 0; i--) {\\n        ghosts[i].a -= 4 * dt;\\n        if (ghosts[i].a \u003c= 0) ghosts.splice(i, 1);\\n      }\\n    }\\n\\n    function damagePlayer() {\\n      player.hp--; hpEl.textContent = player.hp;\\n      player.invuln = 1.0; hitstop = 0.06; shake = 8;\\n      if (player.hp \u003c= 0) {\\n        state = 'GAMEOVER';\\n        const s = Math.floor(score);\\n        if (s \u003e best) { best = s; bestEl.textContent = best; try { localStorage.setItem('cb_best', best); } catch {} }\\n      }\\n    }\\n\\n    function draw() {\\n      ctx.save();\\n      if (shake \u003e 0) ctx.translate((Math.random()-0.5)*2*shake, (Math.random()-0.5)*2*shake);\\n      ctx.clearRect(0, 0, W, H);\\n\\n      for (const g of ghosts) {\\n        ctx.fillStyle = `rgba(56,189,248,${g.a})`;\\n        ctx.beginPath(); ctx.arc(g.x, g.y, player.r, 0, Math.PI*2); ctx.fill();\\n      }\\n\\n      ctx.fillStyle = player.invuln \u003e 0 ? '#bae6fd' : '#38bdf8';\\n      ctx.beginPath(); ctx.arc(player.x, player.y, player.r, 0, Math.PI*2); ctx.fill();\\n\\n      if (boss.state === 'TELEGRAPH') {\\n        ctx.strokeStyle = 'rgba(250,204,21,0.5)'; ctx.lineWidth = 2;\\n        ctx.beginPath(); ctx.moveTo(boss.x, boss.y); ctx.lineTo(boss.tx, boss.ty); ctx.stroke();\\n      }\\n      const cols = { IDLE: '#8b5cf6', TELEGRAPH: '#facc15', CHARGE: '#ef4444', RECOVER: '#22c55e' };\\n      ctx.fillStyle = cols[boss.state];\\n      ctx.beginPath(); ctx.arc(boss.x, boss.y, boss.r, 0, Math.PI*2); ctx.fill();\\n\\n      ctx.fillStyle = '#fb7185';\\n      for (const b of bullets) {\\n        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI*2); ctx.fill();\\n      }\\n\\n      if (state === 'GAMEOVER') {\\n        ctx.fillStyle = 'rgba(7,11,20,0.75)'; ctx.fillRect(0, 0, W, H);\\n        ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui'; ctx.textAlign = 'center';\\n        ctx.fillText('GAME OVER', W/2, H/2);\\n      }\\n      ctx.restore();\\n    }\\n\\n    let last = performance.now(), acc = 0, FIXED = 1/60;\\n    function loop(now) {\\n      acc += Math.min((now - last)/1000, 0.1); last = now;\\n      while (acc \u003e= FIXED) { update(FIXED); acc -= FIXED; }\\n      draw();\\n      requestAnimationFrame(loop);\\n    }\\n    reset(); requestAnimationFrame(loop);\\n  \u003c/script\u003e\\n\u003c/body\u003e\\n\u003c/html\u003e\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Add double-jump and wall-slide / wall-jump to a 2D platformer with a stamina bar.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eTrack jumpsLeft, touchingWall (-1 left, 1 right, 0 none), and wallStamina. Drain stamina during wall-slide and give a diagonal impulse on wall-jump.\u003c/think\u003e\\n\\n```js\\nconst p = {\\n  x: 100, y: 200, vx: 0, vy: 0,\\n  onGround: false, wallDir: 0, // -1 left, 1 right, 0 none\\n  jumpsLeft: 2, maxJumps: 2,\\n  stamina: 100, maxStamina: 100\\n};\\n\\nfunction updateMovement(dt, inputX, jumpPressed) {\\n  if (p.onGround) {\\n    p.jumpsLeft = p.maxJumps;\\n    p.stamina = Math.min(p.maxStamina, p.stamina + 80 * dt);\\n  }\\n\\n  const sliding = !p.onGround && p.wallDir !== 0 && inputX === p.wallDir && p.stamina \u003e 0;\\n  if (sliding) {\\n    p.vy = Math.min(p.vy, 90); // cap fall speed on wall\\n    p.stamina = Math.max(0, p.stamina - 35 * dt);\\n  } else {\\n    p.vy += 1200 * dt; // normal gravity\\n  }\\n\\n  if (jumpPressed) {\\n    if (sliding) {\\n      p.vx = -p.wallDir * 320;\\n      p.vy = -500;\\n      p.stamina = Math.max(0, p.stamina - 20);\\n    } else if (p.jumpsLeft \u003e 0) {\\n      p.vy = -520;\\n      p.jumpsLeft--;\\n    }\\n  }\\n\\n  p.x += p.vx * dt;\\n  p.y += p.vy * dt;\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I write circle-vs-AABB (rectangle) collision detection and push the circle out cleanly?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eClamp circle center to the AABB to find closest point, compute distance vector, and push out along the normal.\u003c/think\u003e\\n\\n```js\\nfunction resolveCircleRect(c, r) {\\n  const closestX = Math.max(r.x, Math.min(c.x, r.x + r.w));\\n  const closestY = Math.max(r.y, Math.min(c.y, r.y + r.h));\\n  const dx = c.x - closestX;\\n  const dy = c.y - closestY;\\n  const distSq = dx * dx + dy * dy;\\n\\n  if (distSq \u003e= c.r * c.r) return false;\\n\\n  const dist = Math.sqrt(distSq) || 0.0001;\\n  const overlap = c.r - dist;\\n  c.x += (dx / dist) * overlap;\\n  c.y += (dy / dist) * overlap;\\n  return true;\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a 2D elastic bounce function for two colliding circles (like pool balls or bumper cars).\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eSeparate overlapping circles first, then exchange velocity along the collision normal using impulse math.\u003c/think\u003e\\n\\n```js\\nfunction bounceCircles(a, b, restitution = 0.9) {\\n  const dx = b.x - a.x, dy = b.y - a.y;\\n  const dist = Math.hypot(dx, dy) || 0.001;\\n  const minDist = a.r + b.r;\\n  if (dist \u003e= minDist) return;\\n\\n  const nx = dx / dist, ny = dy / dist;\\n  const overlap = (minDist - dist) * 0.5;\\n  a.x -= nx * overlap; a.y -= ny * overlap;\\n  b.x += nx * overlap; b.y += ny * overlap;\\n\\n  const rvx = b.vx - a.vx, rvy = b.vy - a.vy;\\n  const velAlongNormal = rvx * nx + rvy * ny;\\n  if (velAlongNormal \u003e 0) return; // already separating\\n\\n  const j = -(1 + restitution) * velAlongNormal / (1 / a.mass + 1 / b.mass);\\n  a.vx -= (j / a.mass) * nx; a.vy -= (j / a.mass) * ny;\\n  b.vx += (j / b.mass) * nx; b.vy += (j / b.mass) * ny;\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Add a virtual joystick for touch screens (iPad/iPhone) using pointer events.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eAnchor joystick origin on pointerdown, clamp knob vector to maxRadius, output normalized (dx, dy) in [-1, 1].\u003c/think\u003e\\n\\n```js\\nconst joy = { active: false, id: null, ox: 0, oy: 0, x: 0, y: 0, r: 50, dx: 0, dy: 0 };\\n\\ncanvas.addEventListener('pointerdown', (e) =\u003e {\\n  if (joy.active) return;\\n  joy.active = true; joy.id = e.pointerId;\\n  joy.ox = joy.x = e.clientX; joy.oy = joy.y = e.clientY;\\n});\\n\\ncanvas.addEventListener('pointermove', (e) =\u003e {\\n  if (!joy.active || e.pointerId !== joy.id) return;\\n  const vx = e.clientX - joy.ox, vy = e.clientY - joy.oy;\\n  const dist = Math.hypot(vx, vy);\\n  const clamped = Math.min(dist, joy.r);\\n  const angle = Math.atan2(vy, vx);\\n  joy.x = joy.ox + Math.cos(angle) * clamped;\\n  joy.y = joy.oy + Math.sin(angle) * clamped;\\n  joy.dx = clamped / joy.r * Math.cos(angle);\\n  joy.dy = clamped / joy.r * Math.sin(angle);\\n});\\n\\nconst endJoy = (e) =\u003e {\\n  if (e.pointerId === joy.id) { joy.active = false; joy.dx = joy.dy = 0; }\\n};\\nwindow.addEventListener('pointerup', endJoy);\\nwindow.addEventListener('pointercancel', endJoy);\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a tiny zero-asset Web Audio API sound generator for jump, coin, hit, and explosion SFX.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eCreate AudioContext lazily on first user gesture (Safari-safe) and synthesize tones with oscillators + frequency ramps.\u003c/think\u003e\\n\\n```js\\nlet actx;\\nfunction getAudio() {\\n  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();\\n  if (actx.state === 'suspended') actx.resume();\\n  return actx;\\n}\\n\\nfunction playTone(type, fStart, fEnd, dur, vol = 0.15) {\\n  const c = getAudio();\\n  const osc = c.createOscillator();\\n  const gain = c.createGain();\\n  osc.type = type;\\n  osc.frequency.setValueAtTime(fStart, c.currentTime);\\n  osc.frequency.exponentialRampToValueAtTime(Math.max(20, fEnd), c.currentTime + dur);\\n  gain.gain.setValueAtTime(vol, c.currentTime);\\n  gain.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);\\n  osc.connect(gain).connect(c.destination);\\n  osc.start();\\n  osc.stop(c.currentTime + dur);\\n}\\n\\nconst sfx = {\\n  jump: () =\u003e playTone('square', 220, 580, 0.12, 0.08),\\n  coin: () =\u003e playTone('sine', 880, 1320, 0.1, 0.12),\\n  hit:  () =\u003e playTone('sawtooth', 180, 55, 0.15, 0.15),\\n  boom: () =\u003e playTone('triangle', 120, 30, 0.35, 0.22)\\n};\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I build a fast particle burst system for explosions and sparks on HTML5 Canvas?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003ePool-friendly flat array of particles with velocity, drag, gravity, alpha decay, and reverse-loop removal.\u003c/think\u003e\\n\\n```js\\nconst particles = [];\\n\\nfunction spawnBurst(x, y, color, count = 18, speed = 220) {\\n  for (let i = 0; i \u003c count; i++) {\\n    const a = Math.random() * Math.PI * 2;\\n    const s = speed * (0.3 + Math.random() * 0.7);\\n    particles.push({\\n      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,\\n      life: 0.4 + Math.random() * 0.35, maxLife: 0.75,\\n      r: 2 + Math.random() * 3, color\\n    });\\n  }\\n}\\n\\nfunction updateParticles(dt) {\\n  for (let i = particles.length - 1; i \u003e= 0; i--) {\\n    const pt = particles[i];\\n    pt.life -= dt;\\n    if (pt.life \u003c= 0) { particles.splice(i, 1); continue; }\\n    pt.vx *= Math.exp(-3 * dt);\\n    pt.vy = pt.vy * Math.exp(-3 * dt) + 260 * dt;\\n    pt.x += pt.vx * dt; pt.y += pt.vy * dt;\\n  }\\n}\\n\\nfunction drawParticles(ctx) {\\n  for (const pt of particles) {\\n    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);\\n    ctx.fillStyle = pt.color;\\n    ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();\\n  }\\n  ctx.globalAlpha = 1;\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Show how to add floating damage numbers (`-25`, `CRIT!`) that pop up and fade out in Canvas.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eStore floating text items with upward velocity, life timer, scale/color, and draw centered with fade.\u003c/think\u003e\\n\\n```js\\nconst floats = [];\\n\\nfunction addFloatText(x, y, text, color = '#facc15') {\\n  floats.push({ x, y, vy: -55, text, color, life: 0.8, maxLife: 0.8 });\\n}\\n\\nfunction updateFloats(dt) {\\n  for (let i = floats.length - 1; i \u003e= 0; i--) {\\n    const f = floats[i];\\n    f.y += f.vy * dt; f.vy *= 0.94; f.life -= dt;\\n    if (f.life \u003c= 0) floats.splice(i, 1);\\n  }\\n}\\n\\nfunction drawFloats(ctx) {\\n  ctx.font = 'bold 16px system-ui'; ctx.textAlign = 'center';\\n  for (const f of floats) {\\n    ctx.globalAlpha = Math.max(0, f.life / f.maxLife);\\n    ctx.fillStyle = f.color;\\n    ctx.fillText(f.text, f.x, f.y);\\n  }\\n  ctx.globalAlpha = 1;\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I create an endless parallax starfield background for a space shooter?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eCreate 3 depth layers of stars moving at different speeds and wrap y modulo canvas height.\u003c/think\u003e\\n\\n```js\\nconst stars = Array.from({ length: 90 }, () =\u003e {\\n  const layer = Math.ceil(Math.random() * 3);\\n  return { x: Math.random() * W, y: Math.random() * H, s: layer * 0.9, speed: layer * 38 };\\n});\\n\\nfunction updateStars(dt) {\\n  for (const st of stars) {\\n    st.y += st.speed * dt;\\n    if (st.y \u003e H) { st.y = 0; st.x = Math.random() * W; }\\n  }\\n}\\n\\nfunction drawStars(ctx) {\\n  ctx.fillStyle = '#e2e8f0';\\n  for (const st of stars) {\\n    ctx.globalAlpha = st.speed / 120;\\n    ctx.fillRect(st.x, st.y, st.s, st.s);\\n  }\\n  ctx.globalAlpha = 1;\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a clean A* (A-star) pathfinding function for a 2D tile grid in JavaScript.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eImplement standard 4-directional A* with Manhattan heuristic and parent reconstruction.\u003c/think\u003e\\n\\n```js\\nfunction aStar(grid, start, goal) {\\n  const rows = grid.length, cols = grid[0].length;\\n  const key = (x, y) =\u003e `${x},${y}`;\\n  const h = (x, y) =\u003e Math.abs(x - goal.x) + Math.abs(y - goal.y);\\n\\n  const open = [{ x: start.x, y: start.y, g: 0, f: h(start.x, start.y) }];\\n  const cameFrom = new Map();\\n  const gScore = new Map([[key(start.x, start.y), 0]]);\\n  const dirs = [[1,0],[-1,0],[0,1],[0,-1]];\\n\\n  while (open.length \u003e 0) {\\n    open.sort((a, b) =\u003e a.f - b.f);\\n    const cur = open.shift();\\n    if (cur.x === goal.x && cur.y === goal.y) {\\n      const path = [];\\n      let ck = key(cur.x, cur.y);\\n      let node = cur;\\n      while (node) {\\n        path.unshift({ x: node.x, y: node.y });\\n        node = cameFrom.get(ck);\\n        if (node) ck = key(node.x, node.y);\\n      }\\n      return path;\\n    }\\n    for (const [dx, dy] of dirs) {\\n      const nx = cur.x + dx, ny = cur.y + dy;\\n      if (nx \u003c 0 || ny \u003c 0 || nx \u003e= cols || ny \u003e= rows || grid[ny][nx] === 1) continue;\\n      const nk = key(nx, ny);\\n      const tentativeG = cur.g + 1;\\n      if (tentativeG \u003c (gScore.get(nk) ?? Infinity)) {\\n        cameFrom.set(nk, cur);\\n        gScore.set(nk, tentativeG);\\n        open.push({ x: nx, y: ny, g: tentativeG, f: tentativeG + h(nx, ny) });\\n      }\\n    }\\n  }\\n  return [];\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I make a homing missile that curves smoothly toward a target instead of snapping instantaneously?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eCompute shortest signed angle difference between missile heading and target angle, clamp turn rate, and update velocity.\u003c/think\u003e\\n\\n```js\\nfunction updateHoming(m, target, dt, turnRate = 3.2, speed = 260) {\\n  const desired = Math.atan2(target.y - m.y, target.x - m.x);\\n  let diff = desired - m.angle;\\n  // Normalize angle diff to [-PI, PI]\\n  diff = Math.atan2(Math.sin(diff), Math.cos(diff));\\n  const maxTurn = turnRate * dt;\\n  m.angle += Math.max(-maxTurn, Math.min(maxTurn, diff));\\n  m.x += Math.cos(m.angle) * speed * dt;\\n  m.y += Math.sin(m.angle) * speed * dt;\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I generate a random cave map using Cellular Automata in JavaScript?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eSeed grid with ~45% walls, then run 4 smoothing passes using the 4-5 rule.\u003c/think\u003e\\n\\n```js\\nfunction generateCave(w = 40, h = 25, passes = 4) {\\n  let map = Array.from({ length: h }, (_, y) =\u003e\\n    Array.from({ length: w }, (_, x) =\u003e\\n      (x === 0 || y === 0 || x === w - 1 || y === h - 1 || Math.random() \u003c 0.45) ? 1 : 0\\n    )\\n  );\\n  for (let p = 0; p \u003c passes; p++) {\\n    const next = map.map(row =\u003e [...row]);\\n    for (let y = 1; y \u003c h - 1; y++) {\\n      for (let x = 1; x \u003c w - 1; x++) {\\n        let walls = 0;\\n        for (let dy = -1; dy \u003c= 1; dy++)\\n          for (let dx = -1; dx \u003c= 1; dx++)\\n            walls += map[y + dy][x + dx];\\n        next[y][x] = walls \u003e= 5 ? 1 : 0;\\n      }\\n    }\\n    map = next;\\n  }\\n  return map;\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a weighted loot table picker so common drops happen 70%, rare 25%, and mythic 5%.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eSum weights, roll random in [0, total), and subtract each weight until \u003c= 0.\u003c/think\u003e\\n\\n```js\\nfunction rollLoot(table) {\\n  const total = table.reduce((s, item) =\u003e s + item.weight, 0);\\n  let r = Math.random() * total;\\n  for (const item of table) {\\n    r -= item.weight;\\n    if (r \u003c= 0) return item;\\n  }\\n  return table[table.length - 1];\\n}\\n\\nconst drop = rollLoot([\\n  { name: 'Coins', weight: 70 },\\n  { name: 'Shield', weight: 25 },\\n  { name: 'Mythic Core', weight: 5 }\\n]);\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a Python script to merge multiple `.jsonl` files, remove duplicate user prompts, and verify every line is valid JSON.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eIterate through input files, parse JSON, deduplicate on the first user message content, and write clean UTF-8 JSONL output.\u003c/think\u003e\\n\\n```python\\nimport json, glob\\n\\nseen = set()\\nmerged = []\\n\\nfor path in sorted(glob.glob(\\\"*.jsonl\\\")):\\n    with open(path, \\\"r\\\", encoding=\\\"utf-8\\\") as f:\\n        for line_no, line in enumerate(f, 1):\\n            line = line.strip()\\n            if not line: continue\\n            obj = json.loads(line)  # raises on invalid JSON\\n            user_msg = next((m[\\\"content\\\"] for m in obj.get(\\\"messages\\\", []) if m[\\\"role\\\"] == \\\"user\\\"), line)\\n            if user_msg not in seen:\\n                seen.add(user_msg)\\n                merged.append(obj)\\n\\nwith open(\\\"merged.jsonl\\\", \\\"w\\\", encoding=\\\"utf-8\\\") as out:\\n    for obj in merged:\\n        out.write(json.dumps(obj, ensure_ascii=False) + \\\"\\\\n\\\")\\n\\nprint(f\\\"Saved {len(merged)} unique valid examples.\\\")\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a Python binary search function and briefly state its time complexity.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eStandard iterative binary search returning index or -1, O(log n) time and O(1) space.\u003c/think\u003e\\n\\n```python\\ndef binary_search(nums, target):\\n    lo, hi = 0, len(nums) - 1\\n    while lo \u003c= hi:\\n        mid = (lo + hi) // 2\\n        if nums[mid] == target:\\n            return mid\\n        elif nums[mid] \u003c target:\\n            lo = mid + 1\\n        else:\\n            hi = mid - 1\\n    return -1\\n```\\n* **Time:** `O(log n)`  •  **Space:** `O(1)` (requires `nums` to be sorted).\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a clean JavaScript LRU (Least Recently Used) cache using `Map`.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eLeverage JS Map insertion-order guarantee: delete & re-insert on access, evict keys().next().value when over capacity.\u003c/think\u003e\\n\\n```js\\nclass LRUCache {\\n  constructor(capacity) {\\n    this.cap = capacity;\\n    this.map = new Map();\\n  }\\n  get(key) {\\n    if (!this.map.has(key)) return -1;\\n    const val = this.map.get(key);\\n    this.map.delete(key);\\n    this.map.set(key, val);\\n    return val;\\n  }\\n  put(key, val) {\\n    if (this.map.has(key)) this.map.delete(key);\\n    this.map.set(key, val);\\n    if (this.map.size \u003e this.cap) {\\n      this.map.delete(this.map.keys().next().value);\\n    }\\n  }\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I fetch JSON with a timeout using `AbortController` in JavaScript?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003ePair AbortController with setTimeout and clear the timer in a finally block.\u003c/think\u003e\\n\\n```js\\nasync function fetchWithTimeout(url, ms = 5000) {\\n  const ctrl = new AbortController();\\n  const id = setTimeout(() =\u003e ctrl.abort(), ms);\\n  try {\\n    const res = await fetch(url, { signal: ctrl.signal });\\n    if (!res.ok) throw new Error(`HTTP ${res.status}`);\\n    return await res.json();\\n  } finally {\\n    clearTimeout(id);\\n  }\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a tiny vanilla JS toast notification helper for a web app or game hub.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eAppend a styled fixed-bottom pill element that auto-fades and removes itself.\u003c/think\u003e\\n\\n```js\\nfunction showToast(msg, ms = 2200) {\\n  const el = document.createElement('div');\\n  el.textContent = msg;\\n  Object.assign(el.style, {\\n    position: 'fixed', bottom: '20px', left: '50%',\\n    transform: 'translateX(-50%)', padding: '10px 18px',\\n    background: '#0f172a', color: '#e2e8f0', border: '1px solid #38bdf8',\\n    borderRadius: '999px', fontFamily: 'system-ui, sans-serif',\\n    fontWeight: '600', zIndex: '9999', transition: 'opacity 0.25s'\\n  });\\n  document.body.appendChild(el);\\n  setTimeout(() =\u003e { el.style.opacity = '0'; setTimeout(() =\u003e el.remove(), 250); }, ms);\\n}\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Write a quick Python script to check GPU / VRAM availability before starting a PyTorch training run.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eCheck torch.cuda.is_available(), print device name and total/free VRAM in GB.\u003c/think\u003e\\n\\n```python\\nimport torch\\n\\nif torch.cuda.is_available():\\n    name = torch.cuda.get_device_name(0)\\n    free, total = torch.cuda.mem_get_info()\\n    print(f\\\"GPU: {name} | Free: {free/1e9:.2f} GB / Total: {total/1e9:.2f} GB\\\")\\nelse:\\n    print(\\\"No CUDA GPU detected — running on CPU.\\\")\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"Build a complete single-file HTML5 'Orbital Slingshot' mini-game where the player launches a probe from a planet to hit a target orbit using real inverse-square gravity.\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eUse drag-to-aim launch vector, inverse-square gravity F = GM / r^2 with softening, trail history, planet crash detection, and target hit detection in one self-contained HTML file.\u003c/think\u003e\\n\\n```html\\n\u003c!DOCTYPE html\u003e\\n\u003chtml lang=\\\"en\\\"\u003e\\n\u003chead\u003e\\n  \u003cmeta charset=\\\"UTF-8\\\"\u003e\\n  \u003cmeta name=\\\"viewport\\\" content=\\\"width=device-width, initial-scale=1.0, user-scalable=no\\\"\u003e\\n  \u003ctitle\u003eOrbital Slingshot\u003c/title\u003e\\n  \u003cstyle\u003e\\n    * { box-sizing: border-box; margin: 0; padding: 0; }\\n    body { background: #050814; color: #e2e8f0; font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 100dvh; touch-action: none; }\\n    canvas { background: #0b1120; border: 2px solid #38bdf8; border-radius: 12px; max-width: 95vw; touch-action: none; }\\n    .info { margin-bottom: 8px; font-weight: 700; }\\n  \u003c/style\u003e\\n\u003c/head\u003e\\n\u003cbody\u003e\\n  \u003cdiv\u003e\\n    \u003cdiv class=\\\"info\\\"\u003eDrag back to launch! Hits: \u003cspan id=\\\"hits\\\"\u003e0\u003c/span\u003e\u003c/div\u003e\\n    \u003ccanvas id=\\\"c\\\" width=\\\"380\\\" height=\\\"480\\\"\u003e\u003c/canvas\u003e\\n  \u003c/div\u003e\\n  \u003cscript\u003e\\n    const c = document.getElementById('c'), ctx = c.getContext('2d');\\n    const W = 380, H = 480, planet = { x: W/2, y: H/2, r: 34, gm: 260000 };\\n    let hits = 0, drag = null, probe = null, target = { x: W/2, y: 70, r: 16 }, trail = [];\\n    const hitsEl = document.getElementById('hits');\\n\\n    function resetProbe() {\\n      probe = { x: W/2, y: H - 65, vx: 0, vy: 0, flying: false, r: 6 };\\n      trail = [];\\n    }\\n    c.addEventListener('pointerdown', e =\u003e {\\n      if (probe.flying) return;\\n      drag = { x: e.clientX, y: e.clientY };\\n    });\\n    window.addEventListener('pointermove', e =\u003e { if (drag) drag.cx = e.clientX, drag.cy = e.clientY; });\\n    window.addEventListener('pointerup', () =\u003e {\\n      if (!drag) return;\\n      const dx = drag.x - (drag.cx ?? drag.x), dy = drag.y - (drag.cy ?? drag.y);\\n      probe.vx = dx * 2.2; probe.vy = dy * 2.2; probe.flying = true;\\n      drag = null;\\n    });\\n    function update(dt) {\\n      if (!probe.flying) return;\\n      const dx = planet.x - probe.x, dy = planet.y - probe.y;\\n      const dSq = Math.max(400, dx*dx + dy*dy), d = Math.sqrt(dSq);\\n      const a = planet.gm / dSq;\\n      probe.vx += (dx / d) * a * dt; probe.vy += (dy / d) * a * dt;\\n      probe.x += probe.vx * dt; probe.y += probe.vy * dt;\\n      trail.push({ x: probe.x, y: probe.y }); if (trail.length \u003e 90) trail.shift();\\n      if (Math.hypot(probe.x - target.x, probe.y - target.y) \u003c probe.r + target.r) {\\n        hits++; hitsEl.textContent = hits;\\n        target.x = 60 + Math.random() * (W - 120); target.y = 55 + Math.random() * 100;\\n        resetProbe();\\n      } else if (d \u003c planet.r + probe.r || probe.x \u003c -60 || probe.x \u003e W+60 || probe.y \u003c -60 || probe.y \u003e H+60) {\\n        resetProbe();\\n      }\\n    }\\n    function draw() {\\n      ctx.clearRect(0, 0, W, H);\\n      ctx.fillStyle = '#6366f1'; ctx.beginPath(); ctx.arc(planet.x, planet.y, planet.r, 0, Math.PI*2); ctx.fill();\\n      ctx.fillStyle = '#22c55e'; ctx.beginPath(); ctx.arc(target.x, target.y, target.r, 0, Math.PI*2); ctx.fill();\\n      ctx.strokeStyle = 'rgba(56,189,248,0.6)'; ctx.beginPath();\\n      trail.forEach((p, i) =\u003e i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();\\n      ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.arc(probe.x, probe.y, probe.r, 0, Math.PI*2); ctx.fill();\\n      if (drag && drag.cx !== undefined) {\\n        ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2;\\n        ctx.beginPath(); ctx.moveTo(probe.x, probe.y);\\n        ctx.lineTo(probe.x + (drag.x - drag.cx), probe.y + (drag.y - drag.cy)); ctx.stroke();\\n      }\\n    }\\n    let last = performance.now();\\n    function loop(now) {\\n      const dt = Math.min((now - last)/1000, 0.04); last = now;\\n      update(dt); draw(); requestAnimationFrame(loop);\\n    }\\n    resetProbe(); requestAnimationFrame(loop);\\n  \u003c/script\u003e\\n\u003c/body\u003e\\n\u003c/html\u003e\\n```\"}]}\n{\"messages\":[{\"role\":\"user\",\"content\":\"How do I save and reload an entire 2D grid game (like a tile editor or snake/puzzle board) as a compact JSON string?\"},{\"role\":\"assistant\",\"content\":\"\u003cthink\u003eSerialize dimensions and flattened data array safely with try/catch validation.\u003c/think\u003e\\n\\n```js\\nfunction saveBoard(key, board) {\\n  const payload = { h: board.length, w: board[0].length, data: board.flat() };\\n  localStorage.setItem(key, JSON.stringify(payload));\\n}\\n\\nfunction loadBoard(key) {\\n  try {\\n    const p = JSON.parse(localStorage.getItem(key));\\n    if (!p || !Array.isArray(p.data)) return null;\\n    const board = [];\\n    for (let y = 0; y \u003c p.h; y++) {\\n      board.push(p.data.slice(y * p.w, (y + 1) * p.w));\\n    }\\n    return board;\\n  } catch {\\n    return null;\\n  }\\n}\\n```\"}]}";
 const SUPPORT_CSV = `question,answer
-"Where is my order?","Open the tracking link in your order confirmation email. It shows the latest scan from the courier."
-"Can I change my delivery address?","Yes, if your order has not shipped yet. Reply to your order email with the new address and we will update it."
-"How do I reset my password?","Open the sign-in page, choose Forgot password, and follow the link we email you. The link works for 30 minutes."
-"How long do refunds take?","Refunds go back to your original payment method within 5 to 10 working days after we receive the return."
-"Is my parcel late?","If it is more than 2 working days past the estimated date, reply with your order number and we will check with the courier."
-"Do you ship to PO boxes?","Standard delivery can go to PO boxes. Express delivery needs a street address."
-"My item arrived damaged.","Sorry about that. Send a photo of the item and the packaging in your reply and we will send a free replacement."
-"Can I cancel my order?","You can cancel free of charge until the order ships. After that, you can return it within 30 days."
-"Do you have a size guide?","Yes. Every product page has a Size guide link with measurements in centimetres and inches."
-"How do I contact a person?","Reply to this message with your question and a support agent will answer within one working day."
-"What payment methods do you accept?","We accept major debit and credit cards, PayPal, and gift cards bought from our store."
-"When will my card be charged?","Your card is charged when the order is placed. If an item is out of stock, that part is refunded within 3 working days."
-"Can I use two discount codes?","Only one discount code can be used per order. The best one will be applied at checkout."
-"My discount code is not working.","Check that it has not expired and that the items in your basket are included in the offer. If it still fails, reply with the code and we will look."
-"How do I track my return?","Use the returns portal link in your return confirmation email. It shows when your parcel reaches our warehouse."
-"Do I pay for return shipping?","Returns are free for faulty items. For a change of mind, a small return fee is taken off your refund."
-"Can I exchange an item instead of a refund?","Yes. Choose Exchange in the returns portal and pick the new size or colour. We send it once we receive the old item."
-"I received the wrong item.","Sorry about the mix-up. Reply with your order number and a photo of the item and we will send the right one straight away."
-"Is my item covered by warranty?","Every product has a 2-year warranty against faults. Reply with your order number and a photo, and we will repair or replace it."
-"Can I order without an account?","Yes. Choose Continue as guest at checkout. You can still track the order with the link in your email."
-"How do I delete my account?","Sign in, open Account settings, and choose Delete account. Orders still in transit will be delivered as normal."
-"Do you deliver on weekends?","Standard delivery runs Monday to Saturday. Express orders placed before 2 pm on Friday arrive on Saturday."
-"Can I add an item to my order?","Once an order is placed it cannot be changed. Place a second order and both will be delivered together when possible."
-"Why was my payment declined?","The most common reasons are a wrong card number, a billing address that does not match, or a block from your bank. Try another card or call your bank."
-"How do I leave a product review?","Open the product page and choose Write a review. Reviews can be posted up to 90 days after delivery."
-"Can I pre-order an out-of-stock item?","If a product page shows Pre-order, yes. You pay now and the item ships as soon as stock arrives."
-"How do I unsubscribe from emails?","Use the Unsubscribe link at the bottom of any marketing email. Order and delivery emails will still be sent."
-"Where is your store located?","Our only shop is at 14 Harbour Road. Online orders cannot be collected there, but returns can be dropped off during opening hours."
-"Do you offer gift wrapping?","Yes. Choose Gift wrap at checkout for 3 pounds, and add a short message that we print on the card."
-"Is my personal data safe?","Yes. We only use your details to process orders and never sell them. Read the Privacy page for the full details."
-"Can I change the colour after ordering?","If the order has not shipped, reply to your order email and we will swap the colour or size for free."
-"How do I pay with a gift card?","Enter the gift card code in the Promo code box at checkout. Any remaining balance stays on the card for next time."
-"My order says delivered but I do not have it.","Check around your property and with neighbours first. If it is still missing after 24 hours, reply with your order number and we will open a claim with the courier."
-"Can I get an invoice for my order?","Yes. Open the order in your account and choose Download invoice. Guests can reply to the order email and we will send it."
-"How long do I have to return an item?","You have 30 days from the day your parcel arrives to start a return."
-"I forgot the email address for my account.","Reply with your order number and the last four digits of the card used, and we will help you find the account."
-"Can I order to a different country?","We currently deliver to addresses in the UK and Ireland only. The checkout will tell you if we cannot ship to your country."`;
+"Where is my order?","Open the tracking link in your order confirmation email; it shows the latest scan from the courier. If it has not moved for 48 hours, reply with your order number and we will chase it for you."
+"Can I change my delivery address?","Yes, as long as the order has not been handed to the courier. Reply to your order email with the new address within the next hour and we will update it before it ships."
+"How do I reset my password?","Open the sign-in page, choose Forgot password and follow the link we email you; it is valid for 30 minutes. Check your spam folder if it has not arrived in two minutes."
+"How long do refunds take?","Refunds go back to your original payment method within 5 to 10 working days after we receive the return. Your bank may take another two days to show it on your statement."
+"My parcel is late.","If it is more than 2 working days past the estimated date, reply with your order number and we will open a trace with the courier. You can also check the tracking link for the latest scan."
+"Do you ship to PO boxes?","Standard delivery can go to PO boxes; express delivery needs a street address because the courier requires a signature. You can switch the address at checkout before paying."
+"My item arrived damaged.","Send a photo of the item and the packaging in your reply and we will ship a free replacement within one working day. No need to return the damaged one unless we ask."
+"Can I cancel my order?","You can cancel free of charge until the order is marked Shipped; use the Cancel order button in your account. After that, return it within 30 days for a full refund."
+"Do you have a size guide?","Yes: every product page has a Size guide link with measurements in centimetres and inches. If you are between sizes on clothing, we suggest going up one."
+"How do I contact a real person?","Reply to this chat with your order number and the word human, or call us on 0800 123 456 between 9 and 6 on weekdays. Average wait on the phone is under four minutes."
+"Can I use two discount codes?","Only one code can be used per order. Add both to your basket and the checkout will apply the one that saves you the most."
+"Do you offer student discount?","Yes, 10 percent off with a valid student email through our partner verification page. It cannot be combined with sale items."
+"How do I return an item?","Open your order in your account and choose Return item, then pick a reason and print the prepaid label. Drop the parcel at any post office within 14 days."
+"When will my refund show in my bank?","We issue refunds the same day your return arrives, but banks take 5 to 10 working days to post it. If it has been longer than that, send us the refund reference from your email."
+"Is my payment information safe?","Yes. Card details go straight to our payment provider and are never stored on our servers. We only keep the last four digits so you can recognise the card."
+"What payment methods do you accept?","We accept debit and credit cards, PayPal, Apple Pay and Google Pay. Bank transfer is available for orders over 200 pounds."
+"Why was my card declined?","Usually it is a block from your bank for an unusual purchase or a wrong billing address. Check the address matches your statement, then try again or use another card."
+"How do I track my order?","Use the tracking link in your confirmation email or open the order under My orders in your account. It updates within two hours of each courier scan."
+"Can I collect from a shop?","Choose Click and collect at checkout and pick one of 40 stores. We email you when it is ready, usually within one working day, and hold it for 7 days."
+"My order is missing an item.","Sorry about that. Tell us the order number and which item is missing and we will send it by next-day delivery, or refund that item if you prefer."
+"Do you price match?","If you find the same item cheaper at a major retailer within 14 days of buying, send us the link and we will refund the difference. The item must be in stock there."
+"How do I unsubscribe from emails?","Tap Unsubscribe at the bottom of any marketing email, or switch off Marketing emails under Settings in your account. Order and delivery emails will still arrive."
+"How do I delete my account?","Sign in, open Account settings and choose Delete account. We remove your personal details within 30 days; order records are kept for six years as tax law requires."
+"Can I change the size on my order?","If the order has not shipped yet, reply with your order number and the size you want and we will swap it. Once shipped, use the free returns label to exchange it."
+"What is your returns window?","You have 30 days from delivery to return most items in their original condition. Faulty items can be returned within two years."
+"Do you sell gift cards?","Yes, digital gift cards from 10 to 200 pounds arrive by email within minutes. They never expire and can be used across the whole range."
+"Why is my discount not working?","Check the code has not expired and that your basket meets the minimum spend shown in the offer. If it still fails, send us a screenshot of the checkout and we will apply it for you."
+"How long does delivery take?","Standard delivery is 2 to 4 working days and costs 3.95, or free on orders over 40 pounds. Express is next working day if you order before 2 pm."
+"Can I order to a different address than my billing address?","Yes, enter a separate delivery address at checkout. First-time orders over 150 pounds may be held for a quick phone check to prevent fraud."
+"My tracking link does not work.","Sometimes the link is not active until the courier collects the parcel, which can take a day. Reply with your order number and we will send a fresh link."
+"Are your products covered by warranty?","Electricals come with a two-year warranty from the manufacturer, and everything else has a one-year guarantee. Keep your order email as proof of purchase."
+"How do I use a promo code?","Enter the code in the Promo code box at checkout and press Apply before paying. The discount shows in the total and on your confirmation email."
+"Do you restock sold-out items?","Most popular items are back within 2 to 3 weeks; tap Notify me on the product page and we will email you the day it returns. Some seasonal lines are not repeated."
+"Can I get an invoice for my company?","Yes, add your company name and tax number in the checkout notes and we will email a VAT invoice within 24 hours of dispatch. You can also download it from My orders."
+"Why is there a small charge on my card after cancelling?","That is usually a temporary authorisation hold from the original payment; it disappears within 5 working days. If a real charge appears, send us the date and amount."
+"How do I leave a review?","You will get an email five days after delivery with a link to rate the item. Reviews are published within a day and help other shoppers choose."
+"My account is locked.","After five wrong passwords we lock an account for 30 minutes for safety. Wait half an hour, then use Forgot password to set a new one."`;
 
 const STUDY_ROWS = [
   { messages: [
-    { role: "user", content: "Quiz me on the water cycle." },
-    { role: "assistant", content: "Question 1 of 5: What is evaporation? Answer in your own words." },
+    { role: "user", content: "Quiz me on fractions." },
+    { role: "assistant", content: "Question 1 of 10: What is 1/2 plus 1/4? Give your answer as a fraction." },
   ] },
   { messages: [
-    { role: "user", content: "When the sun heats water in lakes and the sea, it turns into vapour and rises." },
-    { role: "assistant", content: "Exactly right. Evaporation is liquid water turning into water vapour. Question 2: What happens to that vapour as it rises and cools?" },
+    { role: "user", content: "Is it 3/6?" },
+    { role: "assistant", content: "Close, but 3/6 simplifies to 1/2. To add halves and quarters, write 1/2 as 2/4, then 2/4 + 1/4 = 3/4. Next: what is 2/3 of 12?" },
   ] },
   { messages: [
-    { role: "user", content: "Does it condense?" },
-    { role: "assistant", content: "Yes. Cooling vapour condenses into tiny droplets that gather as clouds. Question 3: What do we call water falling from clouds as rain, snow or hail?" },
+    { role: "user", content: "2/3 of 12 is 8." },
+    { role: "assistant", content: "Correct: divide 12 by 3 to get 4, then multiply by 2 to get 8. Question 3: which is bigger, 3/5 or 5/8?" },
   ] },
   { messages: [
-    { role: "user", content: "Precipitation." },
-    { role: "assistant", content: "Correct. Question 4: What is the name for water soaking into the ground or flowing into rivers?" },
+    { role: "user", content: "I think 5/8 is bigger." },
+    { role: "assistant", content: "Right. Cross-multiply to check: 3 times 8 is 24 and 5 times 5 is 25, so 5/8 is bigger. Question 4: what is 0.75 as a fraction in its simplest form?" },
   ] },
   { messages: [
-    { role: "user", content: "Collection?" },
-    { role: "assistant", content: "That is part of it. Water sinks into the ground (infiltration) or runs off the surface into rivers that lead back to the sea. Final question: name the four main stages in order." },
+    { role: "user", content: "3/4." },
+    { role: "assistant", content: "Yes. Question 5: what is 25 percent of 80?" },
   ] },
   { messages: [
-    { role: "user", content: "Evaporation, condensation, precipitation, collection." },
-    { role: "assistant", content: "Spot on. You have got the water cycle. Say \"Quiz me on photosynthesis\" to move on." },
+    { role: "user", content: "20." },
+    { role: "assistant", content: "Correct. Question 6: a shirt costs 40 pounds and is reduced by 15 percent. How much do you pay?" },
+  ] },
+  { messages: [
+    { role: "user", content: "34 pounds." },
+    { role: "assistant", content: "Exactly: 15 percent of 40 is 6, and 40 minus 6 is 34. Question 7: what is 1/3 plus 1/6?" },
+  ] },
+  { messages: [
+    { role: "user", content: "1/2?" },
+    { role: "assistant", content: "Yes: 1/3 is 2/6, and 2/6 + 1/6 = 3/6, which is 1/2. Question 8: what is 7/8 minus 1/2?" },
+  ] },
+  { messages: [
+    { role: "user", content: "3/8." },
+    { role: "assistant", content: "Correct: 1/2 is 4/8, and 7/8 minus 4/8 is 3/8. Question 9: convert 9/4 into a mixed number." },
+  ] },
+  { messages: [
+    { role: "user", content: "2 and 1/4." },
+    { role: "assistant", content: "Spot on. Last question: what is 1/2 times 2/3?" },
+  ] },
+  { messages: [
+    { role: "user", content: "1/3." },
+    { role: "assistant", content: "Correct: multiply the tops to get 2 and the bottoms to get 6, then simplify to 1/3. One more: what is 3/4 divided by 2?" },
+  ] },
+  { messages: [
+    { role: "user", content: "3/8." },
+    { role: "assistant", content: "Yes: dividing by 2 is the same as halving, and 3/4 halved is 3/8. You have got fractions. Say Quiz me on photosynthesis to move on." },
   ] },
   { messages: [
     { role: "user", content: "Quiz me on photosynthesis." },
-    { role: "assistant", content: "Question 1 of 4: Which gas do plants take in for photosynthesis?" },
+    { role: "assistant", content: "Question 1 of 8: which gas do plants take in from the air to make their food?" },
   ] },
   { messages: [
-    { role: "user", content: "Carbon dioxide?" },
-    { role: "assistant", content: "Yes, carbon dioxide. Question 2: What gas do they release, and in which part of the plant does most photosynthesis happen?" },
+    { role: "user", content: "Carbon dioxide." },
+    { role: "assistant", content: "Correct. Question 2: what gas do plants release?" },
   ] },
   { messages: [
-    { role: "user", content: "Oxygen, in the leaves?" },
-    { role: "assistant", content: "Right. Most photosynthesis happens in the leaves, and the oxygen leaves through tiny pores called stomata. Question 3: What sugar do plants make?" },
+    { role: "user", content: "Oxygen." },
+    { role: "assistant", content: "Yes. Question 3: what part of the plant absorbs water from the soil?" },
   ] },
   { messages: [
-    { role: "user", content: "Glucose?" },
-    { role: "assistant", content: "Yes, glucose. Final question: what else does a plant need besides carbon dioxide and water?" },
+    { role: "user", content: "The roots." },
+    { role: "assistant", content: "Right. Question 4: what green pigment traps sunlight?" },
   ] },
   { messages: [
-    { role: "user", content: "Sunlight?" },
-    { role: "assistant", content: "Correct, light from the Sun. You have got photosynthesis too. Say \"Quiz me on the planets\" to try another topic." },
+    { role: "user", content: "Chlorophyll." },
+    { role: "assistant", content: "Correct. Question 5: what sugar do plants make?" },
   ] },
   { messages: [
-    { role: "user", content: "Quiz me on the planets." },
-    { role: "assistant", content: "Question 1 of 5: Which planet is closest to the Sun?" },
+    { role: "user", content: "Glucose." },
+    { role: "assistant", content: "Yes, glucose. Plants store the extra as starch. Question 6: in which part of the cell does photosynthesis happen?" },
   ] },
   { messages: [
-    { role: "user", content: "Mercury." },
-    { role: "assistant", content: "Correct. Question 2: Which is the largest planet in our solar system?" },
+    { role: "user", content: "The chloroplasts." },
+    { role: "assistant", content: "Correct. Question 7: where do plants get the water they use?" },
   ] },
   { messages: [
-    { role: "user", content: "Jupiter?" },
-    { role: "assistant", content: "Yes, Jupiter. Question 3: Which planet is famous for its bright rings?" },
+    { role: "user", content: "From the soil through the roots." },
+    { role: "assistant", content: "Right. Question 8: what would happen to plants without sunlight?" },
   ] },
   { messages: [
-    { role: "user", content: "Saturn." },
-    { role: "assistant", content: "Right. Question 4: Which planet is often called the Red Planet?" },
+    { role: "user", content: "They could not make food." },
+    { role: "assistant", content: "Exactly, and they would not release oxygen either. Last question: name the three things a plant needs for photosynthesis." },
   ] },
   { messages: [
-    { role: "user", content: "Mars." },
-    { role: "assistant", content: "Correct. Final question: which planet do we live on, and which position is it from the Sun?" },
+    { role: "user", content: "Sunlight, water and carbon dioxide." },
+    { role: "assistant", content: "Spot on. One last check: name the gas plants release when they make food." },
   ] },
   { messages: [
-    { role: "user", content: "Earth, third." },
-    { role: "assistant", content: "Spot on. You have got the planets. Say \"Quiz me on fractions\" to keep going." },
-  ] },
-  { messages: [
-    { role: "user", content: "Quiz me on fractions." },
-    { role: "assistant", content: "Question 1 of 5: What is one half plus one quarter?" },
-  ] },
-  { messages: [
-    { role: "user", content: "Three quarters?" },
-    { role: "assistant", content: "Yes, 3/4. Question 2: which fraction is bigger, 2/3 or 3/5?" },
-  ] },
-  { messages: [
-    { role: "user", content: "2/3?" },
-    { role: "assistant", content: "Correct: 2/3 is about 0.67 and 3/5 is 0.6. Question 3: what is 1/3 of 12?" },
-  ] },
-  { messages: [
-    { role: "user", content: "4." },
-    { role: "assistant", content: "Right. Question 4: what is 5/8 written as a decimal?" },
-  ] },
-  { messages: [
-    { role: "user", content: "0.625." },
-    { role: "assistant", content: "Exactly. Final question: what is 2/5 plus 1/5?" },
-  ] },
-  { messages: [
-    { role: "user", content: "3/5." },
-    { role: "assistant", content: "Correct, and it cannot be simplified. You have got fractions. Say \"Quiz me on another topic\" to keep practising." },
+    { role: "user", content: "Oxygen." },
+    { role: "assistant", content: "Yes, oxygen, through tiny pores called stomata. You have got photosynthesis. Say Quiz me on another topic to keep practising." },
   ] },
 ];
 const STUDY_JSON = JSON.stringify(STUDY_ROWS, null, 2);
 
 const RECIPE_CSV = `question,answer
-"What can I make with eggs and rice?","Egg fried rice: fry cooked rice with two beaten eggs, a splash of soy sauce and any leftover vegetables."
-"How long do I boil an egg?","About 6 minutes for a runny yolk and 9 minutes for a firm one, counted from when the water starts to boil."
-"How do I cook dried pasta?","Boil plenty of salted water, add the pasta and cook for the time on the packet, then save a cup of the water before draining."
-"Is it safe to eat leftover rice?","Yes, if you cool it quickly and keep it in the fridge for no more than one day. Reheat until piping hot."
-"What can I use instead of buttermilk?","Stir one tablespoon of lemon juice or vinegar into a cup of milk and let it stand for five minutes."
-"How do I stop a sauce going lumpy?","Whisk a little hot sauce into the flour mixture first, then pour it back into the pan and keep stirring."
-"Can I freeze banana bread?","Yes. Wrap the slices well and freeze for up to three months. Thaw at room temperature or toast from frozen."
-"What is a good topping for porridge?","Sliced banana with a spoon of peanut butter, or berries and a little honey."
-"How do I make roast potatoes crisp?","Parboil them for 8 minutes, shake in the pan, and roast in hot oil without crowding."
-"How spicy is a medium curry?","Mildly spicy: you feel some warmth but it should not overpower the other flavours."
-"How do I cook white rice?","Use one part rice to two parts water, bring to the boil, cover and simmer on low for 12 minutes, then rest for 5 minutes."
-"Why did my rice go sticky?","Too much water or too much stirring. Rinse the rice first, do not stir while it simmers, and fluff with a fork at the end."
-"How do I make scrambled eggs creamy?","Cook them on low heat, stir slowly, and take them off the heat while they still look slightly wet."
-"Can I use olive oil for frying?","Yes, for medium heat and gentle frying. For very high heat, a neutral oil like sunflower or vegetable is better."
-"How do I know when chicken is cooked?","Cut into the thickest part: the juices should run clear and the meat should not be pink. A food thermometer should read 74 degrees Celsius."
-"How do I soften butter quickly?","Cut it into small cubes and leave it on the counter for about 15 minutes, or grate it cold into the mix."
-"What can I do with stale bread?","Make toast, croutons, breadcrumbs or bread and butter pudding. Stale bread is also good for French toast."
-"How do I keep herbs fresh for longer?","Stand them in a glass of water in the fridge with a bag over the top, or chop and freeze them in an ice cube tray with oil."
-"Can I eat raw cookie dough?","Not with a standard recipe, because it contains raw egg and raw flour. Use heat-treated flour and skip the egg if you want to snack."
-"How do I thicken a soup?","Blend a cup of the soup and stir it back in, or add a spoon of cornflour mixed with cold water and simmer for two minutes."
-"How do I cook lentils?","Rinse them, cover with three times their volume of water and simmer for 20 to 25 minutes until soft. No soaking needed."
-"What is a quick vegetarian dinner?","A bean and vegetable stir-fry with rice, or pasta with tomato, garlic and chickpeas."
-"How do I store cut avocado?","Keep the stone in and press cling film onto the surface, then use within a day. A squeeze of lemon slows browning."
-"Can I reheat pasta?","Yes. Store it in the fridge within an hour and reheat to steaming hot. Eat it within two days."
-"How do I cook a baked potato in the oven?","Prick it, rub with oil and salt, and bake at 200 degrees Celsius for about an hour until a knife slides in easily."
-"Why is my cake dry?","It was probably baked a little too long or had too much flour. Spoon flour into the cup instead of scooping, and check 5 minutes before the end."
-"How do I make a simple salad dressing?","Mix three parts olive oil to one part vinegar with a pinch of salt and a little mustard."
-"How do I poach an egg?","Bring a pan of water to a gentle simmer, swirl it, and slide in a fresh egg. Cook for 3 to 4 minutes."
-"What can I use instead of sugar?","In most baking you can use honey or maple syrup, about three quarters of the amount, and lower the oven by 10 degrees."
-"How do I defrost chicken safely?","In the fridge, in a bowl on the bottom shelf, for about a day. Never defrost it on the counter."
-"How do I get more flavour from onions?","Cook them slowly in oil for 10 to 15 minutes until golden before adding anything else."
-"Can I freeze milk?","Yes, though it may separate a little when thawed. Freeze it with space at the top of the container and use within a month."
-"How do I clean mushrooms?","Wipe them with a damp cloth or rinse quickly, then dry them before cooking so they brown instead of steaming."
-"What is a good use for leftover vegetables?","Add them to an omelette, a soup or a stir-fry with leftover rice."
-"How do I know bread is done?","Tap the bottom: it should sound hollow. Let it cool on a rack so the base does not go soggy."
-"How do I make a quick tomato sauce?","Fry garlic in olive oil, add a tin of tomatoes and a pinch of salt, and simmer for 15 minutes."
-"How do I reheat soup?","Heat it gently in a pan, stirring now and then, until it is steaming hot all the way through. Add a splash of water if it is thick."`;
+"What can I make with eggs and rice?","Egg fried rice: stir-fry 2 beaten eggs in hot oil, add 3 cups of cold cooked rice, 1 tbsp soy sauce and a handful of peas, and toss for 4 minutes."
+"How long do I boil an egg?","6 minutes for a runny yolk, 7 for jammy and 9 for firm, counted from when the water starts to simmer. Cool them in cold water for a minute before peeling."
+"How do I cook dried pasta?","Use 1 litre of water and 10 g of salt per 100 g of pasta, boil for the time on the packet, and save a cup of the water before draining to loosen the sauce."
+"How do I make a soft omelette?","Beat 2 eggs with a pinch of salt, pour into a buttered pan over medium-low heat, and stir slowly for 90 seconds. Fold it over when it is just set."
+"How do I roast potatoes so they are crisp?","Cut them into 3 cm chunks, parboil for 8 minutes, shake in the pan to rough up the edges, and roast at 220 C in 3 tbsp of hot oil for 35 minutes."
+"What is a quick tomato sauce for pasta?","Fry 2 chopped garlic cloves in 2 tbsp olive oil for a minute, add a 400 g tin of chopped tomatoes and a pinch of salt, and simmer for 15 minutes."
+"How do I cook chicken breast so it stays juicy?","Flatten it to an even 2 cm, season, and pan-fry over medium heat for 6 to 7 minutes per side until it reaches 74 C inside. Rest it for 5 minutes before slicing."
+"What can I do with leftover bread?","Make croutons: cube it, toss with olive oil and salt, and bake at 180 C for 10 minutes. Stale bread also works well blitzed into breadcrumbs for the freezer."
+"How do I make pancakes for two?","Whisk 100 g flour, 1 egg, 150 ml milk and a pinch of salt into a smooth batter and rest it for 10 minutes. Cook in a lightly oiled pan for about a minute each side."
+"How do I caramelise onions?","Slice 3 onions and cook them in 1 tbsp oil over low heat for 25 to 30 minutes, stirring every few minutes. Add a splash of water if the pan looks dry."
+"How long do I bake a jacket potato?","Prick it, rub with oil and salt, and bake at 200 C for about 1 hour until a knife slides in easily. For speed, microwave it for 8 minutes first, then bake 15 minutes to crisp the skin."
+"How do I make scrambled eggs creamy?","Use low heat, 2 eggs with 1 tbsp milk, and stir constantly for 3 to 4 minutes. Take the pan off the heat while they still look slightly glossy."
+"What is a good marinade for grilled chicken?","Mix 3 tbsp yogurt, 1 tbsp lemon juice, 1 tsp paprika, 1 crushed garlic clove and a pinch of salt. Marinate for at least 30 minutes, or up to a day in the fridge."
+"How do I store fresh herbs so they last?","Stand soft herbs like parsley in a glass of water in the fridge with a bag over the top. Wrap hard herbs like rosemary in a damp paper towel."
+"How do I cook lentils without them going mushy?","Rinse 200 g green or brown lentils, simmer in plenty of water for 20 to 25 minutes, and add salt only at the end. Drain as soon as they are tender."
+"What can I make with tinned chickpeas?","Quick hummus: blend a drained tin with 2 tbsp tahini, 1 tbsp lemon juice, 1 small garlic clove and 3 tbsp cold water until smooth."
+"How do I make a simple salad dressing?","Shake 3 tbsp olive oil, 1 tbsp vinegar or lemon juice, 1 tsp mustard and a pinch of salt in a jar. Keeps in the fridge for a week."
+"How do I cook broccoli so it is not soggy?","Steam it for 4 to 5 minutes until bright green and just tender. Or roast it at 200 C with oil for 15 minutes for crisp edges."
+"What is a good way to use leftover roast vegetables?","Chop them into a frittata: mix with 6 beaten eggs and a handful of cheese, cook in an ovenproof pan for 8 minutes, then finish under the grill for 3 minutes."
+"How do I make porridge?","Simmer 50 g oats with 300 ml milk or water for 4 to 5 minutes, stirring now and then. Add a pinch of salt and sweeten with fruit or honey."
+"How do I keep avocado from turning brown?","Press cling film right onto the cut surface or brush it with lemon juice. Keep the half with the stone in an airtight box in the fridge."
+"How do I cook salmon in a pan?","Pat it dry, season, and cook skin-side down in a hot oiled pan for 4 minutes. Flip and cook 2 to 3 more minutes until it flakes easily."
+"What can I make with a tin of tuna?","Mix it with a drained tin of beans, chopped red onion, lemon juice and olive oil for a quick salad. It also makes a good filling with mayonnaise in a sandwich."
+"How do I make vegetable soup from leftovers?","Fry an onion and a carrot for 5 minutes, add any chopped vegetables and 1 litre of stock, and simmer for 20 minutes. Blend if you like it smooth."
+"How do I cook brown rice?","Rinse 1 cup of rice, add 2 cups of water, bring to the boil, then cover and simmer for 35 to 40 minutes. Rest off the heat for 5 minutes before fluffing."
+"How do I stop pasta from sticking together?","Use a large pot with plenty of boiling salted water and stir in the first minute. Do not add oil; drain at once and toss with the sauce."
+"What is a quick stir-fry sauce?","Mix 2 tbsp soy sauce, 1 tbsp honey, 1 tsp cornflour and 2 tbsp water. Pour it in at the end and toss for 30 seconds until glossy."
+"How do I make garlic butter?","Mash 100 g soft butter with 2 crushed garlic cloves, 1 tbsp chopped parsley and a pinch of salt. Roll in paper and chill for up to two weeks."
+"How do I cook frozen peas?","Boil or steam them from frozen for 3 minutes, or stir-fry with a splash of water for 4 minutes. Add salt after cooking."
+"What is a simple way to use tofu?","Press a block for 10 minutes, cube it, toss in 1 tbsp cornflour, and fry in oil for 8 minutes until golden. Then add any sauce off the heat."
+"How do I make a cheese sauce?","Melt 25 g butter, stir in 25 g flour for a minute, then whisk in 250 ml milk. Take it off the heat and stir in 75 g grated cheese."
+"How do I roast vegetables?","Cut them into similar-size pieces, toss with 2 tbsp oil, salt and pepper, and spread on a tray in one layer. Roast at 200 C for 25 to 35 minutes."
+"What can I make with bananas that are too ripe?","Banana pancakes: mash 2 bananas with 2 eggs and a pinch of cinnamon, then cook small spoonfuls in a non-stick pan for 2 minutes each side."
+"How do I make a quick flatbread?","Mix 200 g yogurt with 200 g self-raising flour and a pinch of salt into a soft dough. Roll into rounds and cook in a dry hot pan for 2 minutes each side."
+"How do I store cut onions?","Keep them in an airtight container in the fridge for up to two days. Use a sharp knife and they will release fewer fumes."
+"How do I make a simple fruit smoothie?","Blend 1 banana, a handful of frozen berries, 150 ml milk or yogurt and a splash of water for 45 seconds. Add oats for a thicker breakfast."
+"How do I cook couscous?","Put 100 g couscous in a bowl, pour over 120 ml boiling water and cover for 5 minutes. Fork through with a little oil, lemon and herbs."`;
+
+// Reward alignment sample: (prompt, chosen, rejected) rows. The chosen answers are short
+// and helpful; the rejected ones are robotic, padded or unhelpful. Auto-detected as ORPO.
+const ALIGNMENT_CSV = `prompt,chosen,rejected
+"How do I reset my password?","Open the sign-in page, choose Forgot password and follow the link in the email; it works for 30 minutes.","Passwords are an important part of account security. There are many ways to manage them, and the best approach depends on your needs. In general, it is a good idea to follow the steps shown on the website and contact support if you have any questions."
+"Where is my order?","Open the tracking link in your confirmation email for the latest courier scan. If it has not moved in 48 hours, reply with your order number and we will chase it.","Thank you for your question about your order. Orders are processed and delivered in several stages, and sometimes delays can happen for a variety of reasons. We appreciate your patience and hope to resolve this for you soon."
+"How long does a refund take?","5 to 10 working days after we receive the return, back to your original payment method.","Refunds can take some time to process because different banks have different procedures. Rest assured that your request is important to us and will be handled as soon as possible."
+"What does the word concise mean?","Brief and to the point: it says a lot in a few clear words.","The word concise is an interesting one with a long history in the English language. Many people use it in different ways, and its meaning can depend somewhat on context, so it is worth exploring further."
+"Can I cancel my order?","Yes, free of charge until it is marked Shipped; use the Cancel order button in your account.","Cancellations are subject to our policy, which is designed to be fair to all customers. Whether you can cancel depends on a number of factors that may vary from order to order."
+"How do I make scrambled eggs?","Cook 2 eggs with a splash of milk over low heat, stirring for 3 to 4 minutes, and take them off while still glossy.","Eggs are a versatile food enjoyed by people all over the world. There are countless recipes and techniques, and the best method really depends on personal preference and the equipment you have available."
+"Why is the sky blue?","Air scatters blue sunlight more than red light because blue has a shorter wavelength, so blue reaches your eyes from all directions.","The sky has fascinated humans for thousands of years. Light behaves in complex ways, and scientists have studied colour for a long time, so there are many perspectives worth considering on this topic."
+"How do I delete my account?","Sign in, open Account settings, choose Delete account; personal details are removed within 30 days.","Account deletion is a process that involves several considerations, including legal requirements and data policies. We take privacy seriously and encourage you to review all relevant information before making a decision."
+"What is 15 percent of 60?","9. Ten percent is 6 and five percent is 3, so 6 plus 3 is 9.","Percentages are an important mathematical concept used in many areas of life. Calculating them involves a few steps, and the answer depends on how you set up the problem, so it is a good idea to practise several examples."
+"Do you ship to PO boxes?","Standard delivery can go to PO boxes; express needs a street address for signature.","Shipping policies are designed to balance convenience and security. There are a number of factors that determine where we can deliver, and these may change from time to time depending on the courier."
+"How do I say sorry sincerely?","Name what you did, acknowledge its impact, and say what you will change. Skip excuses.","Apologising is something everyone has to do at some point. There are many ways to express regret, and what works best can depend on the situation and the people involved."
+"How do I contact a human?","Reply here with your order number and the word human, or call 0800 123 456 on weekdays from 9 to 6.","We strive to provide the best possible support experience. Our team is here to help, and there are several channels you may wish to explore depending on the nature of your enquiry."
+"What is a simile?","A comparison using like or as, such as as brave as a lion.","Figurative language is a broad and fascinating area of study that encompasses many different devices. Writers have used various techniques throughout history, and each one serves a range of purposes."
+"How do I return an item?","Open the order in your account, choose Return item, print the prepaid label and post it within 14 days.","Returns are handled according to our returns policy, which is there to make the process as smooth as possible. The steps can vary depending on the item and the reason for the return."
+"Why does ice float?","Ice is less dense than liquid water because its molecules lock into an open structure.","The behaviour of water is quite unusual compared to most substances. Density plays an important role in many physical phenomena, and there are several factors that scientists consider when explaining them."
+"How do I unsubscribe from emails?","Tap Unsubscribe at the bottom of any marketing email, or turn off Marketing emails in Settings.","Email preferences can be managed in several ways, and we understand that customers have different needs when it comes to communication. There are a number of factors to consider, and options may vary over time."
+"What should I do if my card is declined?","Check the billing address matches your statement, try again, or use another card; your bank may have blocked it.","Payment issues can arise for many reasons, and card providers have their own systems for fraud prevention. There are various steps that may help, and the right one depends on your particular situation."
+"How can I sleep better?","Keep the same bedtime and wake time daily, keep the room dark and cool, and avoid screens for 30 minutes before bed.","Sleep is essential for health and wellbeing, and there is a great deal of advice available on the subject. Different people find different routines helpful, so it is worth trying a variety of approaches to see what works for you."
+"How do I cook rice?","Rinse it, use 1.5 cups water per cup of rice, cover and cook on low, then rest 5 minutes before fluffing.","Rice is a staple food for billions of people around the world. There are many varieties and cooking methods, and the results can differ depending on the type of rice, the pot and the heat you use."
+"What is compound interest?","Interest paid on both your original money and the interest it has already earned.","Interest is a concept that comes up in many financial contexts. There are different types, and understanding them can be valuable, though the details depend on the specific product or account."
+"Can I change my delivery address?","Yes, until the order is handed to the courier. Reply with the new address within the hour and we will update it.","Changes to an order may be possible depending on a number of factors, including the stage it has reached in the fulfilment process. Our team will do their best to assist with your request."
+"What is a metaphor?","Saying one thing is another to show a shared quality, such as he is a lion in battle.","Metaphors are one of the many literary devices that writers have used over the centuries. They can be interpreted in different ways, and their effect depends on the context and the reader."
+"How do I ease a sore throat?","Gargle warm salt water, drink warm fluids, rest your voice, and see a doctor if it lasts several days or comes with fever.","Sore throats are very common and can have many causes. There are numerous home remedies that people find helpful, and it is always a good idea to consider all your options and seek advice if needed."
+"How do I make my phone battery last longer?","Lower the brightness, limit background refresh, keep it out of hot cars, and charge between 20 and 80 percent.","Battery life is something many people care about, and manufacturers are continually working to improve it. There are various settings and habits that may help, and their effect can vary by device."`;
 
 // model is used when available; fallbackModel when the bigger model is not (no Studio connection).
 const PRESETS = [
   {
-    id: "kiln-qa", name: "Kiln Q&A", tag: "40 rows, bundled",
-    desc: "Teach a tiny model what Kiln is, using the built-in 40-row sample.",
+    id: "general-qa", name: "Everyday answers", tag: "40 rows, bundled",
+    desc: "Teach a tiny model to give clear, practical answers to everyday questions, using the built-in 40-row sample.",
     model: "Qwen/Qwen2.5-0.5B-Instruct", data: "bundled",
-    title: "Kiln Q&A helper", prompt: "What is Kiln?",
+    title: "Everyday answers helper", prompt: "How do I stay focused while studying?",
     epochs: 8, lr: 0.0002, rank: 16, maxlen: 512,
+  },
+  {
+    id: "coding-helper", name: "Coding helper", tag: "JSONL, 48 chats",
+    desc: "Real debugging chats with brief thinking and practical fixes. Uses Qwen2.5 Coder 1.5B when Kiln Studio is connected, Coder 0.5B on phones or the published site.",
+    model: "Qwen/Qwen2.5-Coder-1.5B-Instruct", phoneModel: "Qwen/Qwen2.5-Coder-0.5B-Instruct", fallbackModel: "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+    data: "upload", text: CODING_JSONL,
+    systemPrompt: "You are an adaptive, concise, and helpful coding assistant. Think briefly inside <think> tags before giving your final answer.",
+    title: "Coding helper", prompt: "Why does my code work on laptop Chrome but break on iPad Safari?",
+    epochs: 3, lr: 0.0002, rank: 16, maxlen: 1024,
   },
   {
     id: "support-replies", name: "Support replies", tag: "CSV, 37 rows",
@@ -2428,6 +2526,13 @@ const PRESETS = [
     model: "Qwen/Qwen2.5-0.5B-Instruct", data: "upload", text: SUPPORT_CSV,
     title: "Support reply helper", prompt: "How do I reset my password?",
     epochs: 8, lr: 0.0002, rank: 16, maxlen: 512,
+  },
+  {
+    id: "alignment", name: "Reward alignment (ORPO)", tag: "CSV, 24 pairs",
+    desc: "Teach the model to prefer short, helpful answers over padded, unhelpful ones. Runs ORPO reward alignment automatically.",
+    model: "Qwen/Qwen2.5-0.5B-Instruct", data: "upload", text: ALIGNMENT_CSV, trainMode: "orpo",
+    title: "Helpful answers (ORPO)", prompt: "How do I reset my password?",
+    epochs: 3, lr: 0.00008, rank: 16, maxlen: 512,
   },
   {
     id: "study-coach", name: "Study coach", tag: "JSON chat, 23 turns",
@@ -2444,7 +2549,7 @@ const PRESETS = [
     epochs: 8, lr: 0.0005, rank: 16, maxlen: 384,
   },
 ];
-// Rows in the bundled Kiln Q&A sample (SAMPLE_CSV in tools/kiln_studio_cell.py).
+// Rows in the bundled everyday sample (SAMPLE_CSV in tools/kiln_studio_cell.py).
 const BUNDLED_ROWS = 40;
 // Epoch slider range and the default (same clamps as Kiln Studio's sanitize_config).
 const EPOCHS_MIN = 1, EPOCHS_MAX = 30;
@@ -2453,6 +2558,7 @@ let activePreset = "";
 // The model a preset will actually select right now (bigger models need Studio).
 function presetModel(p) {
   const have = allModels();
+  if (isPhoneClass() && p.phoneModel && have.includes(p.phoneModel)) return p.phoneModel;
   if (have.includes(p.model)) return p.model;
   if (p.fallbackModel && have.includes(p.fallbackModel)) return p.fallbackModel;
   return CFG_DEFAULTS.base_model;
@@ -2496,9 +2602,56 @@ function countExamples(text) {
   return lines.length > 1 ? lines.length - 1 : 0;
 }
 
+// Preference alignment data (prompt + chosen + rejected rows), detected the same way
+// Kiln Studio does. Returns how many rows are preference pairs.
+const PREF_PROMPT_KEYS = ["prompt", "question", "instruction", "input", "query", "user"];
+const PREF_CHOSEN_KEYS = ["chosen", "good", "accepted", "preferred", "better", "winner"];
+const PREF_REJECTED_KEYS = ["rejected", "bad", "worse", "loser", "poor"];
+function prefItemsCount(items) {
+  let n = 0;
+  for (const r of items) {
+    if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+    const low = {};
+    for (const k of Object.keys(r)) low[String(k).trim().toLowerCase()] = r[k];
+    const has = (keys) => keys.some((k) => low[k] !== undefined && low[k] !== null && String(low[k]).trim());
+    if (has(PREF_PROMPT_KEYS) && has(PREF_CHOSEN_KEYS) && has(PREF_REJECTED_KEYS)) n++;
+  }
+  return n;
+}
+function countPreferencePairs(text) {
+  const raw = String(text || "").trim();
+  if (!raw || raw.length > 200000) return 0;
+  if (/^[\[{]/.test(raw)) {
+    try {
+      let data = JSON.parse(raw);
+      if (data && !Array.isArray(data) && typeof data === "object") {
+        const low = {};
+        for (const k of Object.keys(data)) low[String(k).trim().toLowerCase()] = data[k];
+        const wrapped = WRAP_KEYS.map((k) => low[k]).find((v) => Array.isArray(v));
+        if (wrapped) data = wrapped;
+      }
+      if (Array.isArray(data)) return prefItemsCount(data);
+      if (data && typeof data === "object") return prefItemsCount([data]);
+    } catch { /* JSON Lines */ }
+    let n = 0;
+    const lines = raw.split(/\r?\n/).map((l) => l.trim().replace(/,$/, "")).filter(Boolean);
+    for (const l of lines.slice(0, 400)) { try { n += prefItemsCount([JSON.parse(l)]); } catch { return 0; } }
+    return n;
+  }
+  const lines = raw.split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length < 2) return 0;
+  const head = lines[0];
+  const sep = head.includes("\t") ? "\t" : head.includes(";") && !head.includes(",") ? ";" : ",";
+  const cols = head.split(sep).map((c) => c.trim().replace(/^"|"$/g, "").toLowerCase());
+  const has = (keys) => keys.some((k) => cols.includes(k));
+  if (!(has(PREF_PROMPT_KEYS) && has(PREF_CHOSEN_KEYS) && has(PREF_REJECTED_KEYS))) return 0;
+  return lines.length - 1;
+}
+
 function presetMeta(p) {
   const rows = p.data === "bundled" ? BUNDLED_ROWS : countExamples(p.text);
-  return (MODEL_LABELS[presetModel(p)] || presetModel(p)) + " \u00b7 " + rows + " example" + (rows === 1 ? "" : "s");
+  const pref = p.data !== "bundled" && countPreferencePairs(p.text) >= 4;
+  return (MODEL_LABELS[presetModel(p)] || presetModel(p)) + " \u00b7 " + rows + (pref ? " preference pair" : " example") + (rows === 1 ? "" : "s");
 }
 
 function renderExamples() {
@@ -2536,9 +2689,10 @@ function applyPreset(p) {
   const swapped = model !== want;
   applyConfig({
     base_model: model, data_source: p.data, data_text: p.text || "",
-    test_prompt: p.prompt, epochs: p.epochs, max_len: p.maxlen,
+    test_prompt: p.prompt, system_prompt: p.systemPrompt || "", assistant_name: "",
+    epochs: p.epochs, max_len: p.maxlen,
     lora_r: p.rank, learning_rate: p.lr, quant_type: "Q4_K_M", export_gguf: true,
-    title: p.title || "",
+    title: p.title || "", train_mode: p.trainMode || "auto", auto_tune: p.autoTune !== false,
   });
   activePreset = p.id;
   renderPresetState();
@@ -2861,15 +3015,18 @@ function applyConfig(cfg) {
   setRadio("param_mode", "simple");
   $("jb-prompt").value = String(c.test_prompt || CFG_DEFAULTS.test_prompt).slice(0, 200);
   if ($("jb-system")) $("jb-system").value = String(c.system_prompt || "").slice(0, 400);
+  if ($("jb-name")) $("jb-name").value = String(c.assistant_name || "").slice(0, 40);
+  setAutoTune(c.auto_tune !== false);
   $("jb-title").value = String(c.title || "").slice(0, 60);
   $("jb-data-text").value = String(c.data_text || "").slice(0, DATA_MAX_CHARS);
   $("jb-epochs").value = String(Math.min(EPOCHS_MAX, Math.max(EPOCHS_MIN, Math.round(Number(c.epochs) || CFG_DEFAULTS.epochs))));
   $("jb-maxlen").value = String(Math.min(1024, Math.max(128, Math.round((Number(c.max_len) || 512) / 128) * 128)));
   setRadio("lora_r", [8, 16, 32].includes(Number(c.lora_r)) ? Number(c.lora_r) : 16);
-  $("jb-lr").value = [0.0001, 0.0002, 0.0005].includes(Number(c.learning_rate)) ? String(Number(c.learning_rate)) : "0.0002";
+  $("jb-lr").value = LR_VALUES.includes(Number(c.learning_rate)) ? String(Number(c.learning_rate)) : "0.0002";
   $("jb-quant").value = QUANT_TYPES.includes(c.quant_type) ? c.quant_type : "Q4_K_M";
   $("jb-export").checked = c.export_gguf !== false;
   if ($("jb-all-turns")) $("jb-all-turns").checked = !!c.all_turns;
+  if ($("jb-train-mode")) $("jb-train-mode").value = TRAIN_MODES.includes(c.train_mode) ? c.train_mode : "auto";
   syncForm();
   return { modelMissing };
 }
@@ -2879,19 +3036,27 @@ function readConfig() {
   const data = form.querySelector('input[name="data_source"]:checked');
   const prompt = $("jb-prompt").value.replace(/\s+/g, " ").trim().slice(0, 200);
   const clamp = (id, lo, hi, fb) => { const n = Number($(id).value); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb; };
+  const baseId = model && allModels().includes(model.value) ? model.value : CFG_DEFAULTS.base_model;
+  const adapter = isAdapterModel(baseId);
+  const tm = $("jb-train-mode") ? $("jb-train-mode").value : "auto";
+  const trainMode = TRAIN_MODES.includes(tm) ? tm : "auto";
+  // ORPO / SimPO: gentler learning rate and fewer epochs so the model keeps its style.
+  const pref = trainMode === "orpo" || trainMode === "simpo";
   return {
-    base_model: model && allModels().includes(model.value) ? model.value : CFG_DEFAULTS.base_model,
+    base_model: baseId,
     data_source: data && data.value === "upload" ? "upload" : "bundled",
     data_text: data && data.value === "upload" ? ($("jb-data-text")?.value || "") : "",
     test_prompt: prompt || CFG_DEFAULTS.test_prompt,
     system_prompt: String(($("jb-system") && $("jb-system").value) || "").replace(/\s+/g, " ").trim().slice(0, 400),
-    epochs: Math.round(clamp("jb-epochs", EPOCHS_MIN, EPOCHS_MAX, CFG_DEFAULTS.epochs)),
-    max_len: Math.round(clamp("jb-maxlen", 128, 1024, 512) / 128) * 128,
+    assistant_name: String(($("jb-name") && $("jb-name").value) || "").replace(/\s+/g, " ").trim().slice(0, 40),
+    epochs: Math.round(clamp("jb-epochs", EPOCHS_MIN, EPOCHS_MAX, pref ? 3 : adapter ? 3 : CFG_DEFAULTS.epochs)),
+    max_len: Math.round(clamp("jb-maxlen", 128, adapter ? 512 : 1024, 512) / 128) * 128,
     lora_r: rank && [8, 16, 32].includes(Number(rank.value)) ? Number(rank.value) : 16,
-    learning_rate: [0.0001, 0.0002, 0.0005].includes(Number($("jb-lr").value)) ? Number($("jb-lr").value) : 0.0002,
-    quant_type: QUANT_TYPES.includes($("jb-quant").value) ? $("jb-quant").value : "Q4_K_M",
-    export_gguf: !!$("jb-export").checked,
-    all_turns: !!($("jb-all-turns") && $("jb-all-turns").checked),
+    learning_rate: LR_VALUES.includes(Number($("jb-lr").value)) ? Number($("jb-lr").value) : (pref ? 0.00008 : adapter ? 0.0001 : 0.0002),
+    quant_type: adapter ? "Q4_K_M" : (QUANT_TYPES.includes($("jb-quant").value) ? $("jb-quant").value : "Q4_K_M"),
+    export_gguf: adapter ? true : !!$("jb-export").checked,
+    all_turns: !pref && !!($("jb-all-turns") && $("jb-all-turns").checked),
+    train_mode: trainMode,
   };
 }
 // What the "Runs on" line of the Run preview rail says.
@@ -2912,29 +3077,217 @@ function updatePreviewState() {
   pill.dataset.tone = serverOk ? "ok" : "muted";
   text.textContent = serverOk ? "Ready" : "Not ready";
 }
+/* ------------------------------------------------- device, data analysis and auto-tune */
+// What kind of device the page is open on (phones get shorter sequences and smaller
+// models so the exported GGUF stays usable in a browser tab on that device).
+function detectDevice() {
+  const nav = (typeof navigator !== "undefined" ? navigator : {}) || {};
+  const ua = String(nav.userAgent || "");
+  const touch = Number(nav.maxTouchPoints || 0);
+  const cores = Number(nav.hardwareConcurrency || 0);
+  const mem = Number(nav.deviceMemory || 0);
+  const iPad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && touch > 1);
+  const phone = /iPhone|iPod|Windows Phone|Mobile/i.test(ua) || (/Android/i.test(ua) && !/Tablet/i.test(ua) && /Mobile/i.test(ua));
+  const tablet = !phone && (iPad || /iPad|Tablet/i.test(ua));
+  const kind = phone ? "phone" : tablet ? "tablet" : "desktop";
+  const lowEnd = (mem > 0 && mem <= 4) || (cores > 0 && cores <= 4);
+  return { kind, label: phone ? "phone" : iPad ? "iPad" : tablet ? "tablet" : "computer", lowEnd };
+}
+const DEVICE = detectDevice();
+function isPhoneClass() { return DEVICE.kind === "phone" || DEVICE.kind === "tablet"; }
+function lengthCap(adapter) {
+  if (adapter) return 512;
+  return DEVICE.kind === "desktop" ? 1024 : 768;
+}
+// Size of a model in billions of parameters ("Qwen/Qwen2.5-0.5B-Instruct" -> 0.5).
+function modelSize(id) {
+  const m = allModels().find((x) => x.id === id);
+  const p = parseFloat(m && m.params);
+  if (Number.isFinite(p) && p > 0) return p;
+  const mm = String(id || "").split("/").pop().match(/(\d+(?:\.\d+)?)\s*([BM])/i);
+  if (!mm) return 1;
+  return mm[2].toUpperCase() === "M" ? Number(mm[1]) / 1000 : Number(mm[1]);
+}
+// Look at the loaded data: how many examples, what shape (answers, chats, code,
+// chosen/rejected pairs) and how long a typical example is in tokens.
+function analyzeData(text, bundled) {
+  const raw = String(text || "");
+  const rows = bundled ? BUNDLED_ROWS : countExamples(raw);
+  const prefPairs = bundled ? 0 : countPreferencePairs(raw);
+  let kind = "answers";
+  if (prefPairs >= 4) kind = "preference";
+  else if (/^\s*\[/.test(raw) || /"(?:messages|conversations)"\s*:/.test(raw)) kind = "chat";
+  const codeHits = (raw.match(/```|<\/?think>|\b(?:function|def|const|class|import)\b/g) || []).length;
+  if (codeHits >= Math.max(3, rows * 0.4)) kind = "code";
+  let longest = 0;
+  if (!bundled && raw) {
+    const lines = raw.split(/\r?\n/).filter((l) => l.trim());
+    if (lines.length > 1 && lines.length <= 20000) for (const l of lines) if (l.length > longest) longest = l.length;
+    else longest = raw.length / Math.max(1, rows);
+  } else longest = 150;
+  const avgChars = raw && rows > 0 ? raw.length / rows : (bundled ? 150 : 0);
+  const tokens = Math.round(Math.max(avgChars * 0.85, longest * 0.75) / 3.6);
+  return { rows, prefPairs, kind, tokens };
+}
+function snapLr(v) {
+  let best = LR_VALUES[0];
+  for (const x of LR_VALUES) if (Math.abs(x - v) < Math.abs(best - v)) best = x;
+  return best;
+}
+// The most suitable settings for this model, this data and this device.
+function autoTuneFor(opt) {
+  const dev = opt.device || DEVICE;
+  const rows = Math.max(0, Number(opt.rows) || 0);
+  const pref = !!opt.pref, adapter = !!opt.adapter;
+  const params = Number(opt.params) || 0.5;
+  const cap = adapter ? 512 : (dev.kind === "desktop" ? 1024 : 768);
+  const need = Math.ceil(((Number(opt.tokens) || 0) + 64) / 128) * 128;
+  const maxlen = Math.max(256, Math.min(cap, need));
+  let rank = 16;
+  if (!adapter && dev.kind !== "phone") {
+    if (params >= 3 && rows >= 150) rank = 32;
+    else if (params >= 1.5 && rows >= 250) rank = 32;
+    else if (params < 1.5 && rows >= 400 && dev.kind === "desktop") rank = 32;
+  }
+  let lr, epochs;
+  if (pref) { lr = 0.00008; epochs = rows < 250 ? 3 : 2; }
+  else if (adapter) { lr = 0.0001; epochs = rows < 1000 ? 3 : 2; }
+  else {
+    lr = (params >= 3 || rows >= 1000) ? 0.0001 : 0.0002;
+    epochs = rows <= 0 ? 8 : rows <= 80 ? 10 : rows <= 300 ? 8 : rows <= 1000 ? 5 : 3;
+  }
+  lr = snapLr(lr);
+  epochs = Math.min(EPOCHS_MAX, Math.max(EPOCHS_MIN, Math.round(epochs)));
+  const kindName = { preference: "preference pair", chat: "chat example", code: "code chat", answers: "row" }[opt.kind || "answers"] || "row";
+  const why = pref ? "gentle steps keep the style while learning which answer is better"
+    : adapter ? "gentle steps for a 7B+ model"
+    : rows <= 80 ? "a small file needs more passes"
+    : rows >= 1000 ? "a big file needs fewer passes"
+    : "a balanced amount of passes";
+  const note = `Auto-tuned for ${MODEL_LABELS[opt.model] || opt.model || "this model"} on this ${dev.label}: ${rows} ${kindName}${rows === 1 ? "" : "s"}`
+    + (opt.kind === "code" ? " (long, code-heavy)" : "") + ` \u2192 ${epochs} epochs, learning rate ${lr}, rank ${rank}, max length ${maxlen}`
+    + ` \u2014 ${why}${pref ? "; ORPO alignment on" : ""}${isPhoneClass() && !adapter ? "; kept phone-friendly" : ""}.`;
+  return { epochs, lr, rank, maxlen, note };
+}
 // Suggests a starting epoch count and learning rate for the number of rows in the file.
-function recoFor(rows) {
+function recoFor(rows, adapter, pref) {
   if (!rows || rows < 1) return null;
+  // Preference alignment (ORPO / SimPO) is a small extra nudge on top of the answers: keep it gentle.
+  if (pref) return rows < 250 ? { epochs: 3, lr: 0.00008 } : { epochs: 2, lr: 0.00008 };
+  if (adapter) return rows < 1000 ? { epochs: 3, lr: 0.0001 } : { epochs: 2, lr: 0.0001 };
   if (rows < 250) return { epochs: 10, lr: 0.0002 };
   if (rows < 1000) return { epochs: 6, lr: 0.0002 };
   return { epochs: 3, lr: 0.0001 };
 }
-function updateReco(rows) {
+function updateReco(rows, adapter, pref, tune) {
   const box = $("jb-reco");
   if (!box) return;
-  const r = recoFor(rows);
+  if (tune) {
+    box.textContent = tune.note;
+    box.hidden = false;
+    return;
+  }
+  const r = recoFor(rows, adapter, pref);
   if (!r) {
     box.hidden = true;
     box.textContent = "";
     return;
   }
-  box.textContent = `With ${rows} row${rows === 1 ? "" : "s"}, a good starting point is about ${r.epochs} epochs and learning rate ${r.lr}.`;
+  box.textContent = (pref
+    ? `With ${rows} preference pair${rows === 1 ? "" : "s"}, reward alignment (ORPO / SimPO) works best gently: about ${r.epochs} epochs and learning rate ${r.lr}.`
+    : `With ${rows} row${rows === 1 ? "" : "s"}, a good starting point is about ${r.epochs} epochs and learning rate ${r.lr}` + (adapter ? " (gentler for a 7B+ model)." : "."))
+    + " Auto-tune is off, so these are hints only.";
   box.hidden = false;
 }
+// Auto-tune (checkbox, on by default) fills the tuning fields from model + data + device.
+// Editing one of those fields by hand switches it off so the user's choice sticks.
+let applyingTune = false;
+function autoTuneChecked() { const b = $("jb-autotune"); return !!b && b.checked; }
+function setAutoTune(on) {
+  const b = $("jb-autotune");
+  if (!b || b.checked === !!on) return;
+  b.checked = !!on;
+}
+// Set once so switching models only moves the gentle defaults when the form still
+// shows the untouched standard ones (never overwrites a choice the user made). Only
+// used while auto-tune is off.
+let wasAdapterModel = false;
+let wasPrefMode = false;
 function syncForm() {
+  const picked = form.querySelector('input[name="base_model"]:checked')?.value || "";
+  const adapter = isAdapterModel(picked);
+  const auto = autoTuneChecked();
+  const tmSel = $("jb-train-mode");
+  const pickedData = form.querySelector('input[name="data_source"]:checked')?.value === "upload" ? "upload" : "bundled";
+  const info = analyzeData(pickedData === "upload" ? ($("jb-data-text")?.value || "") : "", pickedData !== "upload");
+  const prefPairs = info.prefPairs;
+  const prefDetected = pickedData === "upload" && prefPairs >= 4;
+  let tune = null;
+  if (auto) {
+    tune = autoTuneFor({ rows: info.rows, adapter, params: modelSize(picked || CFG_DEFAULTS.base_model),
+                         pref: prefDetected, kind: info.kind, tokens: info.tokens, device: DEVICE, model: picked || CFG_DEFAULTS.base_model });
+    applyingTune = true;
+    $("jb-epochs").value = String(tune.epochs);
+    $("jb-lr").value = String(tune.lr);
+    setRadio("lora_r", tune.rank);
+    if (tmSel) tmSel.value = "auto";
+    applyingTune = false;
+    wasAdapterModel = adapter;
+    wasPrefMode = prefDetected;
+  } else if (adapter !== wasAdapterModel) {
+    if (adapter && $("jb-epochs").value === "8" && $("jb-lr").value === "0.0002") {
+      $("jb-epochs").value = "3";
+      $("jb-lr").value = "0.0001";
+    } else if (!adapter && $("jb-epochs").value === "3" && $("jb-lr").value === "0.0001") {
+      $("jb-epochs").value = "8";
+      $("jb-lr").value = "0.0002";
+    }
+    wasAdapterModel = adapter;
+  }
+  // Preference alignment (ORPO / SimPO): detected from chosen + rejected columns, or
+  // picked explicitly in Training style. Same gentle-default swap as the 7B+ models.
+  const tmRaw = tmSel ? tmSel.value : "auto";
+  const tmVal = TRAIN_MODES.includes(tmRaw) ? tmRaw : "auto";
+  const wantsPref = tmVal === "orpo" || tmVal === "simpo";
+  const prefOn = prefDetected && tmVal !== "sft";
+  const prefModeName = wantsPref && tmVal === "simpo" ? "SimPO" : "ORPO";
+  if (!auto && prefOn !== wasPrefMode) {
+    if (prefOn && $("jb-epochs").value === "8" && $("jb-lr").value === "0.0002") {
+      $("jb-epochs").value = "3";
+      $("jb-lr").value = "0.00008";
+    } else if (prefOn && $("jb-epochs").value === "3" && $("jb-lr").value === "0.0001") {
+      $("jb-lr").value = "0.00008";
+    } else if (!prefOn && $("jb-epochs").value === "3" && $("jb-lr").value === "0.00008") {
+      $("jb-lr").value = adapter ? "0.0001" : "0.0002";
+      if (!adapter) $("jb-epochs").value = "8";
+    }
+    wasPrefMode = prefOn;
+  }
+  const lenCap = lengthCap(adapter);
+  const lenInput = $("jb-maxlen");
+  if (lenInput && Number(lenInput.max) !== lenCap) {
+    lenInput.max = String(lenCap);
+    if (Number(lenInput.value) > lenCap) lenInput.value = String(lenCap);
+  }
+  if (tune && lenInput) lenInput.value = String(Math.min(lenCap, Math.max(128, tune.maxlen)));
   $("jb-epochs-out").textContent = $("jb-epochs").value;
   $("jb-maxlen-out").textContent = $("jb-maxlen").value;
-  $("jb-quant").disabled = !$("jb-export").checked;
+  // 7B-9B models always export the LoRA GGUF + Modelfile (no full GGUF, no compression choice).
+  $("jb-export").disabled = adapter;
+  $("jb-quant").disabled = !$("jb-export").checked || adapter;
+  const exportLabel = $("jb-export-label");
+  if (exportLabel) {
+    exportLabel.innerHTML = adapter
+      ? "Export a LoRA <code>kiln_adapter.gguf</code> + <code>Modelfile</code> for Ollama / LM Studio when training finishes"
+      : "Export a chat-ready <code>kiln_model.gguf</code> when training finishes";
+  }
+  const adapterNote = $("jb-adapter-note");
+  if (adapterNote) {
+    adapterNote.hidden = !adapter;
+    adapterNote.textContent = adapter
+      ? "7B\u20139B model: trains in 4-bit on the free Colab GPU, chats with you on the run card in this session, and exports a small LoRA GGUF + Modelfile (about 45 MB) for Ollama or LM Studio on a computer. It cannot run inside a browser tab or be saved to Chat. Max length stays at 512 tokens or less, and the gentler defaults (3 epochs, learning rate 0.0001) are a safer start."
+      : "";
+  }
   const mode = form.querySelector('input[name="param_mode"]:checked')?.value === "advanced" ? "advanced" : "simple";
   const data = form.querySelector('input[name="data_source"]:checked')?.value === "upload" ? "upload" : "bundled";
   form.dataset.mode = mode;
@@ -2944,16 +3297,22 @@ function syncForm() {
   const modelText = MODEL_LABELS[c.base_model] || c.base_model;
   const upload = c.data_source === "upload";
   const rows = upload ? countExamples($("jb-data-text")?.value || "") : BUNDLED_ROWS;
-  updateReco(rows);
+  updateReco(prefOn ? prefPairs : rows, adapter, prefOn, tune);
   // Kiln Studio trains with a batch of 4 and holds back about 1/7 for checking.
   const trainRows = Math.max(1, rows - (rows >= 4 ? Math.max(1, Math.floor(rows / 7)) : 0));
   const steps = Math.max(1, Math.ceil(trainRows / 4)) * c.epochs;
   const sizeInfo = sizeForQuant(selectedModelMb(), c.quant_type);
-  const outText = c.export_gguf ? `kiln_model.gguf (${c.quant_type} \u00b7 about ${sizeInfo.text})` : "kiln_adapter.zip only";
+  const outText = adapter
+    ? "kiln_adapter.gguf + Modelfile (LoRA GGUF, about 45 MB)"
+    : c.export_gguf ? `kiln_model.gguf (${c.quant_type} \u00b7 about ${sizeInfo.text})` : "kiln_adapter.zip only";
   const set = (id, text) => { const n = $(id); if (n) n.textContent = text; };
   /* Run preview rail */
   set("jb-pv-title", modelText);
-  set("jb-pv-sub", (upload ? "My CSV / JSON" : "Bundled sample") + (rows > 0 ? ` \u00b7 ${rows} example${rows === 1 ? "" : "s"} \u00b7 about ${steps} step${steps === 1 ? "" : "s"}` : " \u00b7 no examples yet"));
+  let rowLabel = `${rows} example${rows === 1 ? "" : "s"}`;
+  if (prefOn) rowLabel = `${prefPairs} preference pair${prefPairs === 1 ? "" : "s"} \u00b7 ${prefModeName} alignment`;
+  else if (prefDetected && tmVal === "sft") rowLabel = `${prefPairs} preference pairs \u00b7 pick ORPO, SimPO or Auto`;
+  else if (wantsPref && prefPairs < 4) rowLabel = `${prefPairs} preference pair${prefPairs === 1 ? "" : "s"} \u00b7 needs at least 4`;
+  set("jb-pv-sub", (upload ? "My CSV / JSON" : "Bundled sample") + (rows > 0 ? ` \u00b7 ${rowLabel} \u00b7 about ${steps} step${steps === 1 ? "" : "s"}` : " \u00b7 no examples yet"));
   set("jb-pv-epochs", c.epochs + " \u00d7");
   set("jb-pv-ctx", c.max_len + " tokens");
   set("jb-pv-rank", String(c.lora_r));
@@ -2962,7 +3321,7 @@ function syncForm() {
   updateRunnerPreview();
   const summary = $("jb-summary");
   if (summary) {
-    summary.textContent = `${modelText} \u00b7 ${upload ? "my CSV / JSON" : "bundled sample"} \u00b7 ${c.epochs} epoch${c.epochs === 1 ? "" : "s"} \u00b7 rank ${c.lora_r} \u00b7 ${outText}`;
+    summary.textContent = `${modelText} \u00b7 ${upload ? "my CSV / JSON" : "bundled sample"} \u00b7 ${c.epochs} epoch${c.epochs === 1 ? "" : "s"}${prefOn ? " \u00b7 " + prefModeName + " alignment" : ""} \u00b7 rank ${c.lora_r} \u00b7 ${outText}`;
   }
 }
 const SETTINGS_HINT = $("jb-settings-note")?.textContent || "";
@@ -3019,7 +3378,7 @@ $("jb-settings-file").addEventListener("change", async (event) => {
   }
   let data = null;
   try { data = JSON.parse(await file.text()); } catch { data = null; }
-  const keys = ["base_model", "data_source", "epochs", "learning_rate", "lora_r", "max_len", "quant_type", "test_prompt", "system_prompt", "data_text", "export_gguf", "title"];
+  const keys = ["base_model", "data_source", "epochs", "learning_rate", "lora_r", "max_len", "quant_type", "test_prompt", "system_prompt", "assistant_name", "data_text", "export_gguf", "title", "train_mode"];
   if (!data || typeof data !== "object" || Array.isArray(data) || !keys.some((k) => k in data)) {
     settingsNote("Could not read that file. Choose a kiln_settings.json saved from this page.", "bad");
     return;
@@ -3027,9 +3386,9 @@ $("jb-settings-file").addEventListener("change", async (event) => {
   const savedTitle = typeof data.title === "string" ? data.title.slice(0, 60) : "";
   const { modelMissing } = applyConfig({
     base_model: data.base_model, data_source: data.data_source, data_text: data.data_text,
-    test_prompt: data.test_prompt, system_prompt: data.system_prompt, epochs: data.epochs, max_len: data.max_len, lora_r: data.lora_r,
+    test_prompt: data.test_prompt, system_prompt: data.system_prompt, assistant_name: data.assistant_name, epochs: data.epochs, max_len: data.max_len, lora_r: data.lora_r,
     learning_rate: data.learning_rate, quant_type: data.quant_type, export_gguf: data.export_gguf,
-    title: savedTitle,
+    title: savedTitle, train_mode: data.train_mode, auto_tune: false,
   });
   activePreset = PRESETS.some((p) => p.id === data.preset) ? data.preset : "";
   renderPresetState();
@@ -3063,7 +3422,9 @@ $("jb-data-file").addEventListener("change", async (event) => {
   $("jb-data-text").value = text;
   setRadio("data_source", "upload");
   const rows = countExamples(text);
-  if (rows === 0) say(`Loaded ${file.name}, but no question/answer or chat items were found in it. Check the accepted formats link below.`, "warn");
+  const pairs = countPreferencePairs(text);
+  if (pairs >= 4) say(`${file.name}: ${pairs} preference pair${pairs === 1 ? "" : "s"} loaded (chosen vs. rejected)${clipped ? " \u2014 cut to the first 2 MB" : ""}.`, clipped ? "warn" : "ok");
+  else if (rows === 0) say(`Loaded ${file.name}, but no question/answer, chat or preference pair items were found in it. Check the accepted formats link below.`, "warn");
   else say(`${file.name}: ${rows} example${rows === 1 ? "" : "s"} loaded${clipped ? " (cut to the first 2 MB \u2014 the limit per run)" : ""}.`, clipped ? "warn" : "ok");
   if (activePreset) { activePreset = ""; renderPresetState(); }
   syncForm();
@@ -3071,7 +3432,10 @@ $("jb-data-file").addEventListener("change", async (event) => {
 
 // Any manual edit clears the highlighted example (the form no longer matches it exactly).
 function onFormEdit(event) {
-  if (event && event.target && (event.target.id === "jb-settings-file" || event.target.id === "jb-data-file")) return;
+  const t = event && event.target;
+  if (t && (t.id === "jb-settings-file" || t.id === "jb-data-file")) return;
+  // A hand edit on a tuned control switches auto-tune off so the user's choice is kept.
+  if (t && !applyingTune && (t.id === "jb-epochs" || t.id === "jb-lr" || t.id === "jb-maxlen" || t.id === "jb-train-mode" || t.name === "lora_r")) setAutoTune(false);
   if (activePreset) { activePreset = ""; renderPresetState(); }
   syncForm();
 }
@@ -3407,7 +3771,17 @@ function renderDetail(entry) {
     const parts = ["Finished."];
     if (job.result && job.result.summary) parts.push(job.result.summary + ".");
     if (job.result && Number.isFinite(job.result.final_loss)) parts.push("Final loss " + job.result.final_loss.toFixed(4) + ".");
-    parts.push("Under Files, press \u201cSave to Chat\u201d next to kiln_model.gguf to keep it in Kiln and chat without Colab, or press Download.");
+    if (job.result && (job.result.train_mode === "orpo" || job.result.train_mode === "simpo") && Number.isFinite(job.result.reward_win_rate)) {
+      const rw = Math.round(job.result.reward_win_rate * 100) + "%";
+      const rw0 = Number.isFinite(job.result.reward_win_rate_base) ? " (up from " + Math.round(job.result.reward_win_rate_base * 100) + "% before training)" : "";
+      const rm = Number.isFinite(job.result.reward_margin) ? " The reward margin averages " + job.result.reward_margin.toFixed(2) + " for the chosen answers over the rejected ones." : "";
+      parts.push("Reward check on the held-out pairs: the chosen answer scored higher " + rw + " of the time" + rw0 + "." + rm);
+    }
+    if (job.result && job.result.adapter_only) {
+      parts.push("This 7B+ model keeps running in your Colab session: use \u201cChat with your model\u201d below. Under Files, download kiln_adapter.gguf and Modelfile to use it on a computer with Ollama (ollama create my-model -f Modelfile) or LM Studio.");
+    } else {
+      parts.push("Under Files, press \u201cSave to Chat\u201d next to kiln_model.gguf to keep it in Kiln and chat without Colab, or press Download.");
+    }
     text = parts.join(" ");
   } else if (state === "failed") {
     tone = "bad";
@@ -3482,8 +3856,11 @@ function renderDetail(entry) {
 
   /* files */
   const artEmpty = $("jb-d-artifacts-empty");
+  const adapterJob = !!(job.result && job.result.adapter_only) || isAdapterModel(job.config && job.config.base_model);
   if (artEmpty) artEmpty.textContent = studioJob
-    ? "No files yet. kiln_adapter.zip appears when training finishes and kiln_model.gguf when the export finishes (a few minutes more for bigger models)."
+    ? (adapterJob
+      ? "No files yet. kiln_adapter.zip appears when training finishes and kiln_adapter.gguf + Modelfile when the export finishes."
+      : "No files yet. kiln_adapter.zip appears when training finishes and kiln_model.gguf when the export finishes (a few minutes more for bigger models).")
     : "No files yet. The notebook uploads kiln_adapter.zip after training and kiln_model.gguf after export.";
   const ckEmpty = $("jb-d-checkpoints-empty");
   if (ckEmpty) ckEmpty.textContent = studioJob
@@ -3738,7 +4115,7 @@ function renderChat(entry, job, studioJob) {
       el("span", { class: "tr-chat-text", text: "Thinking\u2026 (the first reply can take a few seconds while the model loads)" })));
   }
   if (!msgs.length && !entry.chatBusy) {
-    const hint = job.config && job.config.test_prompt ? job.config.test_prompt : "What is Kiln?";
+    const hint = job.config && job.config.test_prompt ? job.config.test_prompt : CFG_DEFAULTS.test_prompt;
     log.append(el("li", { class: "tr-chat-empty", text: "No messages yet. Try asking something from your training data, or \u201c" + hint + "\u201d." }));
   }
   const send = $("jb-chat-send");
