@@ -445,7 +445,7 @@ svg { display: block; }
 
 .thinking { color: var(--ink-3); font-size: .9rem; }
 .slow-note { color: var(--ink-3); font-size: .9rem; }
-.thinking::after { content: "..."; display: inline-block; width: 0; overflow: hidden; vertical-align: bottom; text-align: left; animation: think-dots 1.2s steps(4, end) infinite; }
+.thinking::after { content: "..."; display: inline-block; width: 0; overflow: hidden; white-space: nowrap; vertical-align: bottom; text-align: left; animation: think-dots 1.2s steps(4, end) infinite; }
 @keyframes think-dots { to { width: 1.3em; } }
 .caret { display: inline-block; width: .5em; height: 1.05em; margin-left: 2px; vertical-align: -.16em; border-radius: 2px; background: hsl(calc(var(--hue-2) + 20) 95% 78%); animation: caret-blink 1s steps(2, start) infinite; }
 @keyframes caret-blink { to { visibility: hidden; } }
@@ -525,6 +525,9 @@ svg { display: block; }
 .notice span { flex: 1; min-width: 0; }
 .notice button { flex: none; width: 24px; height: 24px; border: 0; border-radius: 7px; background: none; color: inherit; opacity: .7; font-size: 17px; line-height: 1; cursor: pointer; }
 .notice button:hover { opacity: 1; background: hsl(0 0% 100% / .08); }
+.notice #notice-action { width: auto; height: 28px; padding: 0 12px; align-self: center; border-radius: 999px; background: hsl(162 62% 48% / .18); border: 1px solid hsl(162 62% 52% / .42); color: #9af0d6; font-size: 12px; font-weight: 700; opacity: 1; white-space: nowrap; }
+.notice #notice-action:hover { background: hsl(162 62% 48% / .3); }
+.notice #notice-action[hidden] { display: none; }
 
 .composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 10px 10px 12px; }
 .plus {

@@ -1,9 +1,9 @@
 /*! Kiln chat script - single-file bundle for index.html.
  *  Sections: site.config.js, models.js, chat.js.
  *  The wllama engine is the vendored pair index.js + wllama.wasm next to this file. */
-import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261231c";
+import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261231f";
 
-const APP_TAG = "20261231c"; // shown in the copied diagnostics, so a bug report says which build it came from
+const APP_TAG = "20261231f"; // shown in the copied diagnostics, so a bug report says which build it came from
 
 /* ============================================================
    site.config.js
@@ -373,7 +373,7 @@ function limitFor(bytes) {
 function plainLoadOptions(lim) {
   // embeddings: false skips building the unused embedding output (a little
   // less memory and work at load time); engines that don't know the key ignore it.
-  return { n_gpu_layers: 0, n_ctx: lim.ctx, n_batch: lim.batch, n_ubatch: lim.batch, n_threads: threadCount(), embeddings: false };
+  return { n_gpu_layers: 0, n_ctx: lim.ctx, n_batch: lim.batch, n_ubatch: lim.batch, n_threads: threadCount(), embeddings: false, use_mlock: false };
 }
 function isKvOptionError(err) {
   return /cache_type|kv cache|type_k|type_v|flash.?attn|flash attention|quantized.*(cache|v)/i.test(String(err?.message || err || ""));
@@ -418,6 +418,7 @@ const state = {
   streamEl: null,
   diag: [], // last 200 events (ring buffer) for "Copy diagnostics"; never sent anywhere by itself
   storageNote: "", // one-line summary of browser storage, filled in by refreshStorageNote()
+  trainedSys: "", // the system prompt a Train run was fine-tuned with, when applied to the loaded model
 };
 
 /* ---------- Elements ---------- */
@@ -458,6 +459,7 @@ const notesInput = $("#notes-file");
 const deepCheckBtn = $("#deep-check");
 const noticeEl = $("#notice");
 const noticeText = $("#notice-text");
+const noticeAction = $("#notice-action");
 const sheet = $("#sheet");
 const sheetScrim = $("#sheet-scrim");
 const sheetTitle = $("#sheet-title");
@@ -771,12 +773,21 @@ function toast(text) {
   toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
 }
 
-function setNotice(text, tone = "warn") {
-  if (!text) { noticeEl.hidden = true; return; }
+// Optional third argument: { label, onClick } adds a small action button to the
+// notice (e.g. "Apply trained system prompt" after a fine-tune is saved).
+let noticeHandler = null;
+function setNotice(text, tone = "warn", action = null) {
+  noticeHandler = action && typeof action.onClick === "function" ? action.onClick : null;
+  if (noticeAction) {
+    noticeAction.hidden = !noticeHandler;
+    noticeAction.textContent = noticeHandler ? (action.label || "Apply") : "";
+  }
+  if (!text) { noticeEl.hidden = true; noticeHandler = null; return; }
   noticeText.textContent = text;
   noticeEl.dataset.tone = tone;
   noticeEl.hidden = false;
 }
+if (noticeAction) noticeAction.addEventListener("click", () => { const run = noticeHandler; if (run) run(); });
 
 /* ---------- Diagnostics: an in-memory ring buffer of the last 200 events ---------- */
 // Events hold short labels and numbers only — never message text, prompts or
@@ -877,6 +888,7 @@ function engineInstance() {
 async function disposeEngine() {
   const engine = state.engine;
   state.engine = null;
+  state.trainedSys = "";
   if (!engine) return;
   engine.modelId = null;
   engine.local = null;
@@ -1031,6 +1043,7 @@ async function loadCatalogModel(model, { auto = false } = {}) {
     engine.modelId = model.id;
     engine.limits = lim;
     rememberModel(model.id);
+    state.trainedSys = "";
     setNotice("");
     diagLog("model.load.done", { id: model.id, fromCache, ms: Math.round(performance.now() - loadStartedAt), ctx: lim.ctx });
     refreshStorageNote();
@@ -1084,6 +1097,7 @@ async function loadLocalFile(file) {
     engine.local = { name: file.name, bytes: file.size };
     engine.limits = lim;
     engine.modelId = null;
+    state.trainedSys = "";
     setNotice("");
     diagLog("model.openLocal.done", { ms: Math.round(performance.now() - t0), ctx: lim.ctx });
     toast(`${state.load.name} is open in this tab. It won't be kept after you close it.`);
@@ -1138,7 +1152,7 @@ async function removeAllInstalled() {
 // Models saved here live in the browser's private storage (OPFS) and are
 // listed from a small manifest in localStorage. Unlike the downloaded catalog
 // models, these can be any file — typically the kiln_model.gguf a Colab run
-// exported, saved with "Save to Chat" on the Train page. They stay after the
+// exported, saved by "Open in Kiln" streaming from the Train page. They stay after the
 // tab (and Colab) closes, so chat keeps working without the notebook running.
 
 function loadMyModels() {
@@ -1312,7 +1326,8 @@ async function saveRangesToApp(url, total, rawName, { signal } = {}) {
 }
 
 // Stream a model file from a URL straight into Kiln's storage. Used by the
-// Train page's "Save to Chat" link (index.html?keep=<file>&name=<title>).
+// fallback link from the Train page (index.html?keep=<file>&name=<title>), used
+// when the browser blocks the pop-up that "Open in Kiln" needs.
 async function downloadToApp(url, rawName, { signal } = {}) {
   if (!device.canSave) throw new Error("this browser cannot keep saved models between visits (private windows often block it).");
   const total = await rangeTotal(url, signal);
@@ -1327,7 +1342,7 @@ async function downloadToApp(url, rawName, { signal } = {}) {
   }
   const res = await fetch(url, { signal, cache: "no-store" });
   if (!res.ok) {
-    if (res.status === 401 || res.status === 403) throw new Error("the save link has expired. Start the notebook again, finish a run, and press Save to Chat while the session is open.");
+    if (res.status === 401 || res.status === 403) throw new Error("the save link has expired. Start the notebook again, finish a run, and press Open in Kiln while the session is open.");
     throw new Error(`the training session answered with an error (${res.status}).`);
   }
   const len = Number(res.headers.get("content-length")) || 0;
@@ -1386,12 +1401,68 @@ async function saveStreamToApp(body, total, rawName, { onProgress } = {}) {
   return finishSaveTarget(target, loaded);
 }
 
+// The Train page can pass the system prompt a model was fine-tuned with (?sys= or a
+// KILN_IMPORT_GGUF message). Kiln Chat normally uses its own prompt, so it is kept
+// on the "Your models" entry and only used once the person applies it.
+function cleanTrainedSys(raw) {
+  return String(raw || "").replace(/\s+/g, " ").trim().slice(0, 420);
+}
+function rememberTrainedPrompt(entry, rawSys) {
+  const sys = cleanTrainedSys(rawSys);
+  if (!entry) return "";
+  if (sys) { entry.sys = sys; entry.useSys = false; saveMyModels(); }
+  else if (entry.sys) { delete entry.sys; delete entry.useSys; saveMyModels(); }
+  return sys;
+}
+function sysAction(entry) {
+  return entry && entry.sys ? { label: "Apply trained system prompt", onClick: () => applyTrainedPrompt(entry) } : null;
+}
+function applyTrainedPrompt(entry) {
+  if (!entry || !entry.sys) return;
+  entry.useSys = true;
+  saveMyModels();
+  const loadedHere = !!(state.engine && state.engine.local && state.engine.local.myId === entry.id);
+  if (loadedHere) {
+    state.trainedSys = entry.sys;
+    setNotice(`Trained system prompt applied. New replies from ${entry.name} use it — start a new chat or ask again for fresh answers.`, "ok");
+  } else {
+    setNotice(`Saved: ${entry.name} will use its trained system prompt as soon as you open it under Your models.`, "ok");
+  }
+}
+
 // The Train page can hand a finished model straight to this tab across origins
 // (e.g. a Colab tunnel page -> the published GitHub Pages site) without either
-// side fetching from the other's storage:
-//   Chat (opened with ?import=studio) -> opener.postMessage({ type: "KILN_READY" }, "*")
-//   Train page -> { type: "KILN_IMPORT_GGUF", name, blob }  (a Blob is structured-cloned)
-// The Blob is streamed into this origin's OPFS "Your models" folder.
+// side fetching from the other's storage. The model streams in small chunks:
+//   Train -> KILN_IMPORT_BEGIN  { key, session, name, size, sys }
+//   Chat  -> KILN_IMPORT_READY  { session, offset, total, resumed }
+//   Train -> KILN_IMPORT_CHUNK  { session, offset, data }  (ArrayBuffer, 4 MB, transferred)
+//   Chat  -> KILN_IMPORT_ACK    { session, offset, total }  (offset = bytes safely in OPFS)
+//   ... repeat ...
+//   Chat  -> KILN_IMPORT_PROGRESS { loaded, total } and KILN_IMPORT_DONE { ok, ... }
+// Each chunk is written straight to the OPFS file at its byte offset and dropped
+// before the next one is requested, so the whole model is never held in memory.
+// The partial file and its byte count survive a dropped link, a locked screen
+// or even a reload: the next BEGIN for the same key resumes at that offset.
+// Older Train tabs that still send the whole-file KILN_IMPORT_GGUF keep working.
+const IMPORT_PENDING_KEY = "kiln.import.pending.v1";
+const IMPORT_MAX_CHUNK = 16 * 1024 * 1024; // sanity cap; the Train page sends 4 MB chunks
+function readPendingImport() {
+  try {
+    const rec = JSON.parse(localStorage.getItem(IMPORT_PENDING_KEY) || "null");
+    if (!rec || !rec.key || !rec.file || !(Number(rec.total) > 0)) return null;
+    return rec;
+  } catch { return null; }
+}
+function writePendingImport(rec) {
+  try { localStorage.setItem(IMPORT_PENDING_KEY, JSON.stringify(rec)); } catch { /* storage full */ }
+}
+function clearPendingImport(file) {
+  try {
+    const cur = readPendingImport();
+    if (!file || !cur || cur.file === file) localStorage.removeItem(IMPORT_PENDING_KEY);
+  } catch { /* ignore */ }
+}
+
 function setupStudioImport() {
   let requested = false;
   try {
@@ -1404,41 +1475,259 @@ function setupStudioImport() {
     }
   } catch { return; }
   if (!requested) return;
+  // Only one import receives chunks at a time; `active` is that transfer.
+  let active = null;
+  let lastOrigin = "*";
   // Tell the Train tab how the copy is going, so it can show the same
   // "Transferring your new model…" percentage while both tabs are open.
   const notifyTrain = (msg) => {
-    try { if (window.opener) window.opener.postMessage(msg, "*"); } catch { /* opener closed */ }
+    try { if (window.opener) window.opener.postMessage(msg, lastOrigin); } catch { /* opener closed */ }
   };
+  const replyTrain = (msg, origin) => {
+    try { if (window.opener) window.opener.postMessage(msg, origin || "*"); } catch { /* opener closed */ }
+  };
+  const closeQuietly = async (writable) => {
+    if (!writable) return;
+    try { await writable.close(); } catch { try { await writable.abort(); } catch { /* already closed */ } }
+  };
+  const beginUi = (label, total, session) => {
+    state.busy = "loading";
+    state.load = {
+      id: null, name: label, fromCache: false, local: false, mode: "save", controller: new AbortController(), samples: [],
+      onSaveProgress: (loaded, all) => notifyTrain({ type: "KILN_IMPORT_PROGRESS", loaded, total: all || total, name: label, session }),
+    };
+    state.progress.delete("__save__");
+    renderAll();
+  };
+  const endUi = () => {
+    state.busy = null;
+    state.load = null;
+    state.progress.delete("__save__");
+    renderAll();
+  };
+  const refuse = (error, origin, label, session) => {
+    replyTrain({ type: "KILN_IMPORT_DONE", ok: false, error, name: label || "My model", offset: 0, session: session || "" }, origin);
+  };
+  const detachAbort = (cur) => {
+    try { if (cur && cur.controller && cur.onAbort) cur.controller.signal.removeEventListener("abort", cur.onAbort); } catch { /* ignore */ }
+  };
+  const pushProgress = (cur, force) => {
+    noteSaveProgress(cur.offset, cur.total);
+    const now = performance.now();
+    if (!force && now - cur.lastNotify < 250) return;
+    cur.lastNotify = now;
+    notifyTrain({ type: "KILN_IMPORT_PROGRESS", loaded: cur.offset, total: cur.total, name: cur.label, session: cur.session });
+  };
+
+  // Stop an import without losing the bytes already in OPFS. The partial file
+  // and its record stay so the next BEGIN can resume from the same offset.
+  async function failImport(cur, rawError, dropPartial) {
+    if (cur) detachAbort(cur);
+    if (cur && active === cur) active = null;
+    const why = friendlyError(rawError);
+    if (cur) {
+      await closeQuietly(cur.writable);
+      cur.writable = null;
+      if (dropPartial) {
+        try { await dropSaveTarget(cur.target); } catch { /* already gone */ }
+        clearPendingImport(cur.target.file);
+      } else {
+        writePendingImport(cur.rec);
+      }
+    }
+    endUi();
+    if (cur) {
+      setNotice(`Transfer paused at ${formatSize(cur.offset)} of ${formatSize(cur.total)}: ${why} The bytes received so far are kept — press Open in Kiln on the Train tab to continue where it stopped.`, "warn");
+    }
+    notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: why, name: cur ? cur.label : "My model", offset: cur ? cur.offset : 0, total: cur ? cur.total : 0, session: cur ? cur.session : "" });
+  }
+
+  async function completeImport(cur, origin) {
+    if (active !== cur) return;
+    detachAbort(cur);
+    active = null;
+    try {
+      if (cur.writable) { await cur.writable.close(); cur.writable = null; }
+      const file = await cur.handle.getFile();
+      if ((file.size || 0) !== cur.total) throw new Error(`the stored file is ${formatSize(file.size || 0)} instead of ${formatSize(cur.total)}.`);
+    } catch (err) {
+      // A size mismatch means the partial file cannot be trusted; start clean next time.
+      await failImport({ ...cur, writable: null }, err, true);
+      return;
+    }
+    let saved = null;
+    try {
+      saved = await finishSaveTarget(cur.target, cur.total);
+      clearPendingImport(cur.target.file);
+      await refreshMyModels();
+      // refreshMyModels reloads the manifest from storage; keep the fresh row
+      // so the trained system prompt is attached to the entry the UI holds.
+      saved = state.myModels[0] || saved;
+    } catch (err) {
+      await failImport({ ...cur, writable: null }, err, false);
+      return;
+    }
+    endUi();
+    notifyTrain({ type: "KILN_IMPORT_DONE", ok: true, bytes: saved.bytes || cur.total, name: saved.name, session: cur.session });
+    rememberTrainedPrompt(saved, cur.sys);
+    openSheet();
+    toast(`${saved.name}.gguf saved from Kiln Studio!`);
+    setNotice(`${saved.name} is saved in Kiln (${formatSize(saved.bytes)}) and listed under Your models — it works without Colab, even offline.`, "ok", sysAction(saved));
+  }
+
+  async function beginImport(data, origin) {
+    const label = cleanModelName(data.name, "My model");
+    const sys = cleanTrainedSys(data.sys);
+    const session = String(data.session || "");
+    const key = String(data.key || "").slice(0, 240) || label;
+    const total = Math.floor(Number(data.size) || 0);
+    if (!(total > 0)) { refuse("The Train page did not say how large the model is.", origin, label, session); return; }
+    if (!device.canSave) {
+      refuse("This browser can't keep saved models between visits (private windows often block it).", origin, label, session);
+      setNotice("This browser can't keep saved models between visits (private windows often block it). On the Train page, press “Download .gguf” next to kiln_model.gguf instead, then open it under Models → Advanced.", "warn");
+      return;
+    }
+    if (state.busy && !active) {
+      refuse("Kiln Chat was busy with another model. Press Open in Kiln again in a moment.", origin, label, session);
+      setNotice("Kiln is busy with another model right now, so the model sent from the Train page was not saved. Wait for this to finish, then press Open in Kiln there again.", "warn");
+      return;
+    }
+    // A new BEGIN replaces whatever was in flight; its bytes were already
+    // recorded after the last acknowledged chunk.
+    if (active) {
+      writePendingImport(active.rec);
+      await closeQuietly(active.writable);
+      active = null;
+    }
+    let rec = readPendingImport();
+    if (rec && !(rec.key === key && Number(rec.total) === total)) {
+      // A partial file for a different model is no longer useful.
+      try { const dir = await myModelsDir(false); await dir.removeEntry(rec.file); } catch { /* already gone */ }
+      clearPendingImport();
+      rec = null;
+    }
+    let target = null, writable = null, offset = 0, resumed = false;
+    if (rec && rec.key === key && Number(rec.total) === total) {
+      try {
+        const dir = await myModelsDir(false);
+        const handle = await dir.getFileHandle(rec.file);
+        const file = await handle.getFile();
+        if (file.size > 0 && file.size <= total) {
+          target = { id: rec.id, file: rec.file, dir, handle, rawName: label };
+          offset = file.size;
+          resumed = offset > 0;
+          // keepExistingData keeps the bytes already written; new chunks are
+          // written at their own byte offsets, so nothing is appended twice.
+          if (offset < total) writable = await handle.createWritable({ keepExistingData: true });
+        }
+      } catch { target = null; writable = null; offset = 0; resumed = false; }
+    }
+    if (!target) {
+      clearPendingImport();
+      try {
+        target = await beginSaveTarget(label);
+        writable = await target.handle.createWritable();
+      } catch (err) {
+        refuse(friendlyError(err), origin, label, session);
+        setNotice(`Couldn't start saving the model from the Train page: ${friendlyError(err)}`, "warn");
+        return;
+      }
+      offset = 0;
+      resumed = false;
+    }
+    const cur = {
+      key, session, label, sys, total, target, handle: target.handle, writable, offset, resumed, lastNotify: 0,
+      rec: { key, id: target.id, file: target.file, loaded: offset, total, name: label, sys, at: Date.now() },
+    };
+    active = cur;
+    writePendingImport(cur.rec);
+    beginUi(label, total, session);
+    // The loader's Cancel button aborts this controller: pause the import,
+    // keep the bytes already in OPFS, and tell the Train tab to stop sending.
+    cur.controller = state.load.controller;
+    cur.onAbort = () => { if (active === cur) failImport(cur, new Error("saving was cancelled in Kiln Chat."), false).catch(() => {}); };
+    cur.controller.signal.addEventListener("abort", cur.onAbort, { once: true });
+    pushProgress(cur, true);
+    if (offset >= total) {
+      // Every byte was already written before the link dropped: finish now.
+      await completeImport(cur, origin);
+      return;
+    }
+    replyTrain({ type: "KILN_IMPORT_READY", session, offset, total, resumed, name: label }, origin);
+  }
+
+  // Write one chunk at its byte offset, then acknowledge how many bytes are
+  // now safely stored. The sender waits for the ACK before fetching the next
+  // chunk, so only one chunk is ever in memory.
+  async function takeImportChunk(data, origin) {
+    const cur = active;
+    const session = String(data.session || "");
+    if (!cur || (session && session !== cur.session)) return; // stale chunk from an older tab
+    const buf = data.data;
+    const isBuffer = buf instanceof ArrayBuffer || (buf && ArrayBuffer.isView(buf));
+    if (!isBuffer) {
+      await failImport(cur, new Error("the model chunk could not be read."), false);
+      return;
+    }
+    const len = buf.byteLength;
+    const want = Number(data.offset) || 0;
+    if (want !== cur.offset) {
+      // A retry from a stale offset: tell the sender exactly where to continue.
+      replyTrain({ type: "KILN_IMPORT_ACK", session: cur.session, offset: cur.offset, total: cur.total, resync: true }, origin);
+      return;
+    }
+    if (len <= 0 || len > IMPORT_MAX_CHUNK || cur.offset + len > cur.total) {
+      await failImport(cur, new Error("the Train page sent an invalid chunk."), false);
+      return;
+    }
+    try {
+      await cur.writable.write({ type: "write", position: cur.offset, data: buf });
+    } catch (err) {
+      await failImport(cur, err, false);
+      return;
+    }
+    cur.offset += len;
+    cur.rec.loaded = cur.offset;
+    cur.rec.at = Date.now();
+    writePendingImport(cur.rec);
+    replyTrain({ type: "KILN_IMPORT_ACK", session: cur.session, offset: cur.offset, total: cur.total }, origin);
+    if (cur.offset >= cur.total) {
+      await completeImport(cur, origin);
+      return;
+    }
+    pushProgress(cur, false);
+  }
+
   window.addEventListener("message", async (event) => {
     const data = event.data;
-    if (!data || typeof data !== "object" || data.type !== "KILN_IMPORT_GGUF") return;
+    if (!data || typeof data !== "object") return;
     if (window.opener && event.source !== window.opener) return;
+    const origin = event.origin && event.origin !== "null" ? event.origin : "*";
+    if (event.origin && event.origin !== "null") lastOrigin = event.origin;
+    if (data.type === "KILN_IMPORT_BEGIN") { await beginImport(data, origin); return; }
+    if (data.type === "KILN_IMPORT_CHUNK") { await takeImportChunk(data, origin); return; }
+    if (data.type !== "KILN_IMPORT_GGUF") return;
+    // Older Train tabs: one whole Blob. Still streamed to OPFS in 4 MB slices.
     const blob = data.blob;
     const label = cleanModelName(data.name, "My model");
+    const sys = cleanTrainedSys(data.sys);
     if (!(blob instanceof Blob) || !blob.size) {
       notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: "The Train page sent an empty model file.", name: label });
-      setNotice("The Train page sent an empty model file. Press Save to Chat there again, or press Download next to kiln_model.gguf.", "warn");
+      setNotice("The Train page sent an empty model file. Press Open in Kiln there again, or press Download next to kiln_model.gguf.", "warn");
       return;
     }
     if (!device.canSave) {
       notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: "This browser can't keep saved models between visits.", name: label });
-      setNotice("This browser can't keep saved models between visits (private windows often block it). On the Train page, press “Keep a backup copy” or Download next to kiln_model.gguf instead, then open it under Models → Advanced.", "warn");
+      setNotice("This browser can't keep saved models between visits (private windows often block it). On the Train page, press “Download .gguf” next to kiln_model.gguf instead, then open it under Models → Advanced.", "warn");
       return;
     }
     if (state.busy) {
-      notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: "Kiln Chat was busy with another model. Press Save to Chat again in a moment.", name: label });
-      setNotice("Kiln is busy with another model right now, so the model sent from the Train page was not saved. Wait for this to finish, then press Save to Chat there again.", "warn");
+      notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: "Kiln Chat was busy with another model. Press Open in Kiln again in a moment.", name: label });
+      setNotice("Kiln is busy with another model right now, so the model sent from the Train page was not saved. Wait for this to finish, then press Open in Kiln there again.", "warn");
       return;
     }
     const total = blob.size || 0;
-    state.busy = "loading";
-    state.load = {
-      id: null, name: label, fromCache: false, local: false, mode: "save", controller: new AbortController(), samples: [],
-      onSaveProgress: (loaded, all) => notifyTrain({ type: "KILN_IMPORT_PROGRESS", loaded, total: all || total, name: label }),
-    };
-    state.progress.delete("__save__");
-    notifyTrain({ type: "KILN_IMPORT_PROGRESS", loaded: 0, total, name: label });
-    renderAll();
+    beginUi(label, total, "");
     let saved = null;
     try {
       if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
@@ -1452,15 +1741,13 @@ function setupStudioImport() {
       notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: friendlyError(err), name: label });
       setNotice(`Couldn't save the model sent by the Train page: ${friendlyError(err)}`, "warn");
     } finally {
-      state.busy = null;
-      state.load = null;
-      state.progress.delete("__save__");
-      renderAll();
+      endUi();
     }
     if (saved) {
+      rememberTrainedPrompt(saved, sys);
       openSheet();
       toast(`${saved.name}.gguf saved from Kiln Studio!`);
-      setNotice(`${saved.name} is saved in Kiln (${formatSize(saved.bytes)}) and listed under Your models — it works without Colab, even offline.`, "ok");
+      setNotice(`${saved.name} is saved in Kiln (${formatSize(saved.bytes)}) and listed under Your models — it works without Colab, even offline.`, "ok", sysAction(saved));
     }
   });
   try { if (window.opener) window.opener.postMessage({ type: "KILN_READY" }, "*"); } catch { /* opener already gone */ }
@@ -1484,8 +1771,16 @@ async function openMyModel(entry) {
     engine.local = { name: `${entry.name}.gguf`, bytes: file.size || entry.bytes, myId: entry.id };
     engine.limits = lim;
     engine.modelId = null;
+    state.trainedSys = entry.sys && entry.useSys ? entry.sys : "";
     setNotice("");
     toast(`${entry.name} is open. It is saved in Kiln, so it works without Colab.`);
+    if (entry.sys) {
+      if (entry.useSys) {
+        setNotice("Using the trained system prompt this model was fine-tuned with. Start a new chat or ask again for fresh answers.", "ok");
+      } else {
+        setNotice(`${entry.name} was trained with a custom system prompt. Kiln Chat normally uses its own, so answers may differ.`, "ok", sysAction(entry));
+      }
+    }
   } catch (err) {
     console.error(err);
     await disposeEngine();
@@ -1518,20 +1813,21 @@ async function removeMyModel(entry) {
   if (!sheet.hidden) renderModels();
 }
 
-// Arrives from the Train page's "Save to Chat" link after a finished run:
+// Arrives from the Train page's fallback link after a finished run:
 // index.html?keep=<model file url>&name=<run title>. The link is stripped
 // from the address bar straight away so a reload doesn't download again.
 async function saveFromTrainLink() {
-  let url = "", name = "";
+  let url = "", name = "", sys = "";
   try {
     const params = new URLSearchParams(location.search);
     url = params.get("keep") || "";
     name = params.get("name") || "";
+    sys = params.get("sys") || "";
     if (url) history.replaceState(null, "", location.pathname + location.hash);
   } catch { return; }
   if (!url) return;
   if (!/^https?:\/\//i.test(url)) {
-    setNotice("That save link isn't valid. Open the Train page, finish a run, and press Save to Chat again.", "warn");
+    setNotice("That save link isn't valid. Open the Train page, finish a run, and press Open in Kiln again.", "warn");
     return;
   }
   if (!device.canSave) {
@@ -1555,7 +1851,7 @@ async function saveFromTrainLink() {
     console.error(err);
     if (aborted) setNotice("Saving cancelled. Nothing was kept.", "ok");
     else if (/fetch|network|load failed/i.test(String(err?.message || err))) {
-      setNotice("Couldn't reach the training session. Is the Colab tab still running? Start the notebook again, wait for the finished run, and press Save to Chat while it is open.", "warn");
+      setNotice("Couldn't reach the training session. Is the Colab tab still running? Start the notebook again, wait for the finished run, and press Open in Kiln while it is open.", "warn");
     } else setNotice(`Couldn't save the model: ${friendlyError(err)}`, "warn");
   } finally {
     state.busy = null;
@@ -1564,8 +1860,9 @@ async function saveFromTrainLink() {
     renderAll();
   }
   if (saved) {
+    rememberTrainedPrompt(saved, sys);
     openSheet();
-    setNotice(`${saved.name} is saved in Kiln (${formatSize(saved.bytes)}) and listed under Your models — it works without Colab, even offline.`, "ok");
+    setNotice(`${saved.name} is saved in Kiln (${formatSize(saved.bytes)}) and listed under Your models — it works without Colab, even offline.`, "ok", sysAction(saved));
   }
 }
 
@@ -2001,7 +2298,10 @@ async function generate(chat) {
     }
   }
   const sampling = samplingFor(modelBytes(engine));
-  const messages = [{ role: "system", content: sampling.system + notesText }, ...history];
+  // A fine-tune can carry the system prompt it was trained with; once applied it
+  // replaces the default prompt (the notes text is still appended below).
+  const sysText = state.trainedSys || sampling.system;
+  const messages = [{ role: "system", content: sysText + notesText }, ...history];
   const params = {
     messages,
     max_tokens: limits.maxTokens,
@@ -2101,7 +2401,20 @@ async function generate(chat) {
     if (!reply.content.trim() && !controller.signal.aborted) {
       const bubble = pendingBubble();
       if (bubble) bubble.replaceChildren(...renderRich("Writing the answer…"), makeCaret());
-      const res = await engine.wllama.createChatCompletion({ ...params, ...(useAliases ? aliasParams : {}), stream: false });
+      // Same question, slightly freer sampling: a small model that wrote nothing
+      // usually locked up on the low temperature, so retry warmer (0.75) with a
+      // stronger repeat penalty (1.18) before giving up.
+      const retry = { ...params, temperature: 0.75, repeat_penalty: 1.18 };
+      const retryAliases = { ...aliasParams, penalty_repeat: 1.18 };
+      let res;
+      try {
+        res = await engine.wllama.createChatCompletion({ ...retry, ...(useAliases ? retryAliases : {}), stream: false });
+      } catch (retryErr) {
+        if (controller.signal.aborted) throw retryErr;
+        useAliases = false;
+        diagLog("emptyReply.retry", { error: String(retryErr && retryErr.message || retryErr).slice(0, 120) });
+        res = await engine.wllama.createChatCompletion({ ...retry, stream: false });
+      }
       const problem = chunkError(res);
       if (problem) throw new Error(problem);
       const full = chunkText(res);
@@ -2958,7 +3271,7 @@ function renderModels() {
   if (loadedInUse && removable === 0 && state.installed.size === 1) removeAllBtn.hidden = true;
 }
 
-// "Your models": files saved inside Kiln (from the Train page's Save to Chat
+// "Your models": files saved inside Kiln (from the Train page's Open in Kiln
 // link). Shown at the top of the model sheet whenever there are any.
 function renderMyModels() {
   const box = $("#my-models");
@@ -3213,11 +3526,11 @@ async function boot() {
     );
   }
 
-  // Arrives from the Train page's "Save to Chat" button: listen for the
+  // Arrives from the Train page's "Open in Kiln" button: listen for the
   // postMessage hand-off of the finished model (and say KILN_READY back).
   setupStudioImport();
 
-  // Arrives from the Train page's "Save to Chat" link: copy the finished model
+  // Arrives from the Train page's fallback link: copy the finished model
   // into Kiln's own storage so chat keeps working after Colab is gone.
   await saveFromTrainLink();
 
@@ -3234,7 +3547,7 @@ async function boot() {
       requestAnimationFrame(() => picker.scrollIntoView({ block: "center" }));
       picker.focus({ preventScroll: true });
     }
-    setNotice("Under Advanced, press “Open a GGUF file (.gguf)” and choose the kiln_model.gguf your notebook exported. It runs in this tab and nothing is uploaded. To keep it for later, press Save to Chat on the Train page while the notebook is still running.", "ok");
+    setNotice("Under Advanced, press “Open a GGUF file (.gguf)” and choose the kiln_model.gguf your notebook exported. It runs in this tab and nothing is uploaded. To keep it for later, press Open in Kiln on the Train page while the notebook is still running.", "ok");
   }
 }
 
@@ -3245,6 +3558,18 @@ function openGgufRequested() {
     return false;
   }
 }
+
+/* ---------- Offline shell (service worker) ---------- */
+// Caches the app shell so Kiln installs to the Home Screen and opens with no
+// signal. Model weights stay in OPFS and are never cached here. Only https or
+// localhost allows a service worker, and failure is always silent.
+function registerKilnShell() {
+  if (!("serviceWorker" in navigator)) return;
+  const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  if (location.protocol !== "https:" && !local) return;
+  try { navigator.serviceWorker.register("sw.js").catch(() => {}); } catch { /* older browser */ }
+}
+registerKilnShell();
 
 boot().catch((err) => {
   window.__kilnBooted = true;

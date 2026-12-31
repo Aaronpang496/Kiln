@@ -1,0 +1,23 @@
+# Cloudflare Pages / Netlify style headers (ignored by GitHub Pages, harmless there).
+# Cross-origin isolation lets multi-threaded WASM use SharedArrayBuffer where supported;
+# kiln-chat.js checks crossOriginIsolated at runtime and falls back to one thread otherwise.
+
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Content-Type-Options: nosniff
+
+/sw.js
+  Cache-Control: no-cache
+  Service-Worker-Allowed: /
+
+/manifest.json
+  Content-Type: application/manifest+json
+  Cache-Control: public, max-age=3600
+
+/wllama.wasm
+  Content-Type: application/wasm
+  Cache-Control: public, max-age=31536000, immutable

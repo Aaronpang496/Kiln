@@ -168,3 +168,39 @@ if (colabLinks.length && repoReady) {
   colabNote.textContent = "The one-click Colab button switches on once this site is on GitHub Pages with a public repository. Until then: press Download notebook, open colab.research.google.com, choose File → Upload notebook and pick the file you just downloaded. On Kaggle, import it at kaggle.com/code/new.";
 }
 
+
+/* ---------- Offline shell (service worker) + manual update / purge ---------- */
+// Same registration as the chat page so docs and the Train page also work offline
+// once visited. Buttons marked data-pwa="update" ask a waiting worker to take over
+// and reload; data-pwa="purge" deletes the cached shell. navigator.onLine is never
+// trusted here; the worker itself is network-first for pages.
+(function () {
+  if (!("serviceWorker" in navigator)) return;
+  const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  if (location.protocol !== "https:" && !local) return;
+  try { navigator.serviceWorker.register("sw.js").catch(() => {}); } catch { /* older browser */ }
+  const buttons = document.querySelectorAll("[data-pwa]");
+  for (const btn of buttons) {
+    btn.addEventListener("click", async () => {
+      const what = btn.getAttribute("data-pwa");
+      const note = document.querySelector("[data-pwa-note]");
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (what === "purge") {
+          const worker = reg && (reg.active || reg.waiting);
+          if (worker) worker.postMessage({ type: "PURGE_SHELL" });
+          const keys = "caches" in window ? await caches.keys() : [];
+          await Promise.all(keys.filter((k) => k.startsWith("kiln-shell-")).map((k) => caches.delete(k)));
+          if (note) note.textContent = "Offline shell cache cleared. Reload the page to fetch fresh files.";
+        } else {
+          if (reg && reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
+          else if (reg) await reg.update().catch(() => {});
+          if (note) note.textContent = "Checking for a newer Kiln shell\u2026";
+          location.reload();
+        }
+      } catch {
+        if (note) note.textContent = "This browser did not allow cache control here.";
+      }
+    });
+  }
+})();
