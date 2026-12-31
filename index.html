@@ -27,7 +27,7 @@
   root.dataset.dayHue = String(hue);
 })();
   </script>
-  <link rel="stylesheet" href="chat.css?v=20261231a">
+  <link rel="stylesheet" href="chat.css?v=20261231c">
 </head>
 <body class="chat-body">
   <a class="skip" href="#input">Skip to chat</a>
@@ -172,6 +172,7 @@
           <strong id="loader-title">Getting things ready</strong>
           <p id="loader-text">One moment&hellip;</p>
           <div class="bar" id="loader-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="loader-fill"></i></div>
+          <strong class="loader-pct" id="loader-pct" hidden>0%</strong>
           <small id="loader-detail"></small>
           <button class="btn btn-quiet" id="loader-cancel" type="button">Cancel</button>
         </div>
@@ -249,6 +250,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="kiln-chat.js?v=20261231a"></script>
+  <script type="module" src="kiln-chat.js?v=20261231c"></script>
 </body>
 </html>

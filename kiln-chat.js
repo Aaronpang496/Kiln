@@ -1,9 +1,9 @@
 /*! Kiln chat script - single-file bundle for index.html.
  *  Sections: site.config.js, models.js, chat.js.
  *  The wllama engine is the vendored pair index.js + wllama.wasm next to this file. */
-import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261231a";
+import { Wllama, LoggerWithoutDebug } from "./index.js?v=20261231c";
 
-const APP_TAG = "20261231a"; // shown in the copied diagnostics, so a bug report says which build it came from
+const APP_TAG = "20261231c"; // shown in the copied diagnostics, so a bug report says which build it came from
 
 /* ============================================================
    site.config.js
@@ -86,11 +86,12 @@ const cloud = {
 // the real file sizes on Hugging Face (checked at build time) so progress and
 // storage numbers match what is downloaded.
 
-// Only small, phone-safe models live here. Every file is under 500 MB and
-// opens comfortably on a phone or a 4 GB laptop, so a non-coder can pick any
-// of them without worrying about crashes. Bigger model files can still be
-// opened by hand from the "Advanced" toggle in the model sheet (with a memory
-// warning in docs), or saved into the app from the Train page.
+// Only small, phone-safe models live here. Every file is under 650 MB (most
+// are under 500 MB) and opens comfortably on a phone or a 4 GB laptop, so a
+// non-coder can pick any of them without worrying about crashes. Bigger model
+// files can still be opened by hand from the "Advanced" toggle in the model
+// sheet (with a memory warning in docs), or saved into the app from the Train
+// page. Sizes are the exact Content-Length reported by Hugging Face.
 //
 // Each model is shown by a plain use-case label ("plain") and its file size
 // first; the real model name is kept as a small secondary line. `tag` is the
@@ -170,12 +171,113 @@ const MODELS = [
     ramNote: "~0.5 GB RAM \u00b7 Phone & browser safe",
     blurb: "The tiniest download — fine for testing that chat works, but too small for real conversations: it often drifts off-topic. Pick Everyday chat or Smartest answers for real chats.",
   },
+  {
+    id: "qwen3.5-0.8b",
+    name: "Qwen3.5 0.8B",
+    family: "Qwen3.5-0.8B",
+    params: "0.8B",
+    plain: "Newest all-round",
+    bytes: 532517120,
+    repo: "unsloth/Qwen3.5-0.8B-GGUF",
+    file: "Qwen3.5-0.8B-Q4_K_M.gguf",
+    tag: "Newest",
+    needs: "about 2 GB free memory",
+    ramNote: "~2 GB RAM · Phone & browser safe",
+    blurb: "The newest and largest of the phone-safe picks. A good step up when answers from the 0.5B models feel too simple; it needs a little more memory and a bit longer to open.",
+  },
+  {
+    id: "lfm2.5-350m",
+    name: "LFM2.5 350M",
+    family: "LFM2.5-350M (Liquid AI)",
+    params: "350M",
+    plain: "Quick, tidy replies",
+    bytes: 229312224,
+    repo: "LiquidAI/LFM2.5-350M-GGUF",
+    file: "LFM2.5-350M-Q4_K_M.gguf",
+    tag: "New & light",
+    needs: "about 1 GB free memory",
+    ramNote: "~1 GB RAM · Phone & browser safe",
+    blurb: "Liquid AI's newest small model, built for quick on-device chat. A very light download with a small memory footprint.",
+  },
+  {
+    id: "lfm2.5-230m",
+    name: "LFM2.5 230M",
+    family: "LFM2.5-230M (Liquid AI)",
+    params: "230M",
+    plain: "Tiniest new model",
+    bytes: 153406304,
+    repo: "LiquidAI/LFM2.5-230M-GGUF",
+    file: "LFM2.5-230M-Q4_K_M.gguf",
+    tag: "New & tiny",
+    needs: "about 0.8 GB free memory",
+    ramNote: "~0.8 GB RAM · Phone & browser safe",
+    blurb: "The smallest of the newer models. Good for very quick, short replies; like any model this small it will miss details a bigger one would catch.",
+  },
+  {
+    id: "qwen2.5-coder-0.5b",
+    name: "Qwen2.5 Coder 0.5B",
+    family: "Qwen2.5-Coder-0.5B-Instruct",
+    params: "0.5B",
+    plain: "Coding helper",
+    bytes: 491400064,
+    repo: "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF",
+    file: "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+    tag: "For code",
+    needs: "about 1.5 GB free memory",
+    ramNote: "~1.5 GB RAM · Phone & browser safe",
+    blurb: "Made for code questions and short scripts — the same model the Coding helper training example starts from. For everyday chat, Everyday chat is the better pick.",
+  },
+  {
+    id: "qwen3-0.6b-q8",
+    name: "Qwen3 0.6B 8-bit",
+    family: "Qwen3-0.6B (Q8_0)",
+    params: "0.6B",
+    plain: "Sharpest 0.6B",
+    bytes: 639447744,
+    repo: "unsloth/Qwen3-0.6B-GGUF",
+    file: "Qwen3-0.6B-Q8_0.gguf",
+    tag: "8-bit",
+    needs: "about 2 GB free memory",
+    ramNote: "~2 GB RAM · Phone & browser safe",
+    blurb: "The same Qwen3 0.6B kept at higher precision: a bigger download and a little more memory, in exchange for answers closer to the full-quality model.",
+    chatArgs: { enable_thinking: false },
+  },
+  {
+    id: "smollm2-360m-q8",
+    name: "SmolLM2 360M 8-bit",
+    family: "SmolLM2-360M-Instruct (Q8_0)",
+    params: "360M",
+    plain: "Clearer 360M",
+    bytes: 386405280,
+    repo: "bartowski/SmolLM2-360M-Instruct-GGUF",
+    file: "SmolLM2-360M-Instruct-Q8_0.gguf",
+    tag: "8-bit",
+    needs: "about 1.2 GB free memory",
+    ramNote: "~1.2 GB RAM · Phone & browser safe",
+    blurb: "The light 360M model at higher precision — a bit more download and memory for slightly cleaner wording.",
+  },
+  {
+    id: "gemma-3-270m-q8",
+    name: "Gemma 3 270M 8-bit",
+    family: "Gemma 3 270M Instruct (Q8_0, Google)",
+    params: "270M",
+    plain: "Clearer short replies",
+    bytes: 291545888,
+    repo: "bartowski/google_gemma-3-270m-it-GGUF",
+    file: "google_gemma-3-270m-it-Q8_0.gguf",
+    tag: "8-bit",
+    needs: "about 1 GB free memory",
+    ramNote: "~1 GB RAM · Phone & browser safe",
+    blurb: "Google's tiny model at higher precision. Still quick to load; good for short answers with slightly cleaner wording than the 4-bit copy.",
+  },
 ];
 
-// How the chat list is grouped in the model sheet (smallest first).
+// How the chat list is grouped in the model sheet. Each group is shown as a
+// horizontal row of cards you can swipe or drag sideways (see wireCarousel).
 const MODEL_GROUPS = [
-  { id: "picks", label: "Best picks", hint: "Under 500 MB — safe on phones and older laptops", ids: ["qwen2.5-0.5b", "qwen3-0.6b", "smollm2-360m"] },
-  { id: "tiny", label: "Tiny & fastest", hint: "Smallest downloads and lightest on memory", ids: ["gemma-3-270m", "smollm2-135m"] },
+  { id: "picks", label: "Best picks", hint: "All under 550 MB · swipe sideways for more", ids: ["qwen3.5-0.8b", "qwen2.5-0.5b", "qwen3-0.6b", "smollm2-360m", "lfm2.5-350m", "qwen2.5-coder-0.5b"] },
+  { id: "sharp", label: "8-bit copies", hint: "Higher precision · bigger download, closer to the original", ids: ["qwen3-0.6b-q8", "smollm2-360m-q8", "gemma-3-270m-q8"] },
+  { id: "tiny", label: "Tiny & fastest", hint: "Smallest downloads and lightest on memory", ids: ["gemma-3-270m", "lfm2.5-230m", "smollm2-135m"] },
 ];
 
 function modelUrl(model) {
@@ -269,7 +371,9 @@ function limitFor(bytes) {
 // backend (the WebGPU default is what crashed tabs). cache_type_k/v q8_0 makes the
 // KV cache about half the size of f16, saving hundreds of MB during long chats.
 function plainLoadOptions(lim) {
-  return { n_gpu_layers: 0, n_ctx: lim.ctx, n_batch: lim.batch, n_ubatch: lim.batch, n_threads: threadCount() };
+  // embeddings: false skips building the unused embedding output (a little
+  // less memory and work at load time); engines that don't know the key ignore it.
+  return { n_gpu_layers: 0, n_ctx: lim.ctx, n_batch: lim.batch, n_ubatch: lim.batch, n_threads: threadCount(), embeddings: false };
 }
 function isKvOptionError(err) {
   return /cache_type|kv cache|type_k|type_v|flash.?attn|flash attention|quantized.*(cache|v)/i.test(String(err?.message || err || ""));
@@ -331,6 +435,7 @@ const loaderTitle = $("#loader-title");
 const loaderText = $("#loader-text");
 const loaderBar = $("#loader-bar");
 const loaderFill = $("#loader-fill");
+const loaderPct = $("#loader-pct");
 const loaderDetail = $("#loader-detail");
 const loaderCancel = $("#loader-cancel");
 const chip = $("#model-chip");
@@ -1076,38 +1181,177 @@ async function refreshMyModels() {
   } catch { /* no folder saved yet */ }
 }
 
-// Stream a model file from a URL straight into Kiln's storage. Used by the
-// Train page's "Save to Chat" link (index.html?keep=<file>&name=<title>).
-async function downloadToApp(url, rawName, { signal } = {}) {
-  if (!device.canSave) throw new Error("this browser cannot keep saved models between visits (private windows often block it).");
-  const res = await fetch(url, { signal, cache: "no-store" });
-  if (!res.ok) {
-    if (res.status === 401 || res.status === 403) throw new Error("the save link has expired. Start the notebook again, finish a run, and press Save to Chat while the session is open.");
-    throw new Error(`the training session answered with an error (${res.status}).`);
+// How many parallel HTTP Range connections a "?keep=" save uses. Free Colab
+// tunnels (pinggy, trycloudflare) throttle a single connection, so splitting
+// the file usually moves it several times faster; see saveRangesToApp.
+const RANGE_PARTS = 4;
+const RANGE_MIN_BYTES = 8 * 1024 * 1024; // smaller files are not worth splitting
+
+// Remember how fast a save is moving so the loader can show speed and time
+// left, and store the latest numbers for the next re-render.
+let savePaintFrame = 0;
+function noteSaveProgress(loaded, total) {
+  state.progress.set("__save__", { loaded, total });
+  const load = state.load;
+  if (load && load.mode === "save") {
+    if (!Array.isArray(load.samples)) load.samples = [];
+    const samples = load.samples;
+    const now = performance.now();
+    if (!samples.length || now - samples[samples.length - 1].t > 900) {
+      samples.push({ t: now, loaded });
+      if (samples.length > 8) samples.shift();
+    }
   }
-  const total = Number(res.headers.get("content-length")) || 0;
-  return saveStreamToApp(res.body, total, rawName);
+  if (savePaintFrame) return;
+  savePaintFrame = requestAnimationFrame(() => {
+    savePaintFrame = 0;
+    const p = state.progress.get("__save__");
+    if (p && state.load && state.load.mode === "save") paintSaveLoader(p.loaded, p.total);
+  });
 }
 
-// Copy a model file into Kiln's own storage (OPFS "Your models") from either a
-// fetch stream or a Blob handed over by the Train page. Writes in chunks so a
-// large model never has to sit fully in memory twice, and paints the progress
-// bar while it goes. Returns the manifest entry.
-async function saveStreamToApp(body, total, rawName) {
+async function beginSaveTarget(rawName) {
   if (!device.canSave) throw new Error("this browser cannot keep saved models between visits (private windows often block it).");
   const id = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const file = `${id}.gguf`;
   const dir = await myModelsDir(true);
   const handle = await dir.getFileHandle(file, { create: true });
-  const writable = await handle.createWritable();
+  return { id, file, dir, handle, rawName };
+}
+async function dropSaveTarget(target) {
+  try { await target.dir.removeEntry(target.file); } catch { /* nothing written */ }
+}
+async function finishSaveTarget(target, loaded) {
+  if (loaded <= 0) {
+    await dropSaveTarget(target);
+    throw new Error("the download was empty.");
+  }
+  const entry = { id: target.id, name: cleanModelName(target.rawName, "My model"), file: target.file, bytes: loaded, addedAt: Date.now() };
+  state.myModels.unshift(entry);
+  saveMyModels();
+  return entry;
+}
+
+// Ask the server for one byte with a Range header. A 206 with
+// "Content-Range: bytes 0-0/<total>" means every piece can be fetched on its
+// own connection; anything else (including a CORS block) means "not supported"
+// and the caller uses one plain stream instead.
+async function rangeTotal(url, signal) {
+  let res;
+  try {
+    res = await fetch(url, { signal, cache: "no-store", headers: { Range: "bytes=0-0" } });
+  } catch (err) {
+    if (err && err.name === "AbortError") throw err;
+    return 0;
+  }
+  try {
+    if (res.status !== 206) return 0;
+    const m = /^bytes\s+0-0\/(\d+)$/i.exec((res.headers.get("content-range") || "").trim());
+    const total = m ? Number(m[1]) : 0;
+    return Number.isFinite(total) && total > 0 ? total : 0;
+  } finally {
+    try { await res.body?.cancel(); } catch { /* already read or empty */ }
+  }
+}
+
+// Download a file in parallel byte ranges and write each piece straight to its
+// offset in Kiln's storage (no whole file held in memory). Throws on any
+// mismatch so downloadToApp can start over with one plain stream.
+async function saveRangesToApp(url, total, rawName, { signal } = {}) {
+  const target = await beginSaveTarget(rawName);
+  const writable = await target.handle.createWritable();
+  const parts = Math.max(2, Math.min(RANGE_PARTS, Math.ceil(total / (32 * 1024 * 1024))));
+  const size = Math.ceil(total / parts);
+  const controller = new AbortController();
+  const abortAll = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", abortAll, { once: true });
+  }
   let loaded = 0;
-  let paintFrame = 0;
-  const queuePaint = () => {
-    if (paintFrame) return;
-    paintFrame = requestAnimationFrame(() => {
-      paintFrame = 0;
-      if (state.load && state.load.mode === "save") paintSaveLoader(loaded, total);
-    });
+  let lastNotify = 0;
+  try {
+    await Promise.all(Array.from({ length: parts }, async (_, i) => {
+      const start = i * size;
+      const end = Math.min(total - 1, start + size - 1);
+      if (start > end) return;
+      const res = await fetch(url, { cache: "no-store", signal: controller.signal, headers: { Range: `bytes=${start}-${end}` } });
+      if (res.status !== 206) throw new Error(`part ${i + 1} was not answered as a byte range (${res.status}).`);
+      const want = `bytes ${start}-${end}/${total}`;
+      if ((res.headers.get("content-range") || "").trim().toLowerCase() !== want) throw new Error("the server sent a different byte range.");
+      const reader = res.body.getReader();
+      let offset = start;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (offset + value.byteLength > end + 1) throw new Error("the server sent more bytes than asked for.");
+        await writable.write({ type: "write", position: offset, data: value });
+        offset += value.byteLength;
+        loaded += value.byteLength;
+        noteSaveProgress(loaded, total);
+        const now = performance.now();
+        if (now - lastNotify >= 150) {
+          lastNotify = now;
+          if (typeof state.load?.onSaveProgress === "function") { try { state.load.onSaveProgress(loaded, total); } catch { /* ignore */ } }
+        }
+      }
+      if (offset !== end + 1) throw new Error("a part of the download stopped early.");
+    }));
+    if (loaded !== total) throw new Error("the file did not arrive in full.");
+    await writable.close();
+  } catch (err) {
+    if (!controller.signal.aborted) controller.abort();
+    try { await writable.abort(); } catch { /* already closed */ }
+    await dropSaveTarget(target);
+    throw err;
+  } finally {
+    if (signal) signal.removeEventListener("abort", abortAll);
+  }
+  if (typeof state.load?.onSaveProgress === "function") { try { state.load.onSaveProgress(loaded, total); } catch { /* ignore */ } }
+  return finishSaveTarget(target, loaded);
+}
+
+// Stream a model file from a URL straight into Kiln's storage. Used by the
+// Train page's "Save to Chat" link (index.html?keep=<file>&name=<title>).
+async function downloadToApp(url, rawName, { signal } = {}) {
+  if (!device.canSave) throw new Error("this browser cannot keep saved models between visits (private windows often block it).");
+  const total = await rangeTotal(url, signal);
+  if (total >= RANGE_MIN_BYTES) {
+    try {
+      return await saveRangesToApp(url, total, rawName, { signal });
+    } catch (err) {
+      if (err && (err.name === "AbortError" || signal?.aborted)) throw err;
+      console.warn("Range download did not work; using a single stream instead.", err);
+      diagLog("save.rangeFallback", { error: String(err?.message || err).slice(0, 120) });
+    }
+  }
+  const res = await fetch(url, { signal, cache: "no-store" });
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) throw new Error("the save link has expired. Start the notebook again, finish a run, and press Save to Chat while the session is open.");
+    throw new Error(`the training session answered with an error (${res.status}).`);
+  }
+  const len = Number(res.headers.get("content-length")) || 0;
+  return saveStreamToApp(res.body, len, rawName);
+}
+
+// Copy a model file into Kiln's own storage (OPFS "Your models") from either a
+// fetch stream or a Blob handed over by the Train page. Writes in chunks so a
+// large model never has to sit fully in memory twice, and paints the progress
+// bar while it goes. `onProgress(loaded, total)` is told how far it has got.
+// Returns the manifest entry.
+async function saveStreamToApp(body, total, rawName, { onProgress } = {}) {
+  const target = await beginSaveTarget(rawName);
+  const writable = await target.handle.createWritable();
+  let loaded = 0;
+  let lastNotify = 0;
+  const notify = typeof onProgress === "function" ? onProgress : state.load?.onSaveProgress;
+  const tick = () => {
+    noteSaveProgress(loaded, total);
+    if (typeof notify !== "function") return;
+    const now = performance.now();
+    if (now - lastNotify < 150) return;
+    lastNotify = now;
+    try { notify(loaded, total); } catch { /* ignore */ }
   };
   try {
     if (body && typeof body.getReader === "function") {
@@ -1117,7 +1361,7 @@ async function saveStreamToApp(body, total, rawName) {
         if (done) break;
         await writable.write(value);
         loaded += value.byteLength;
-        queuePaint();
+        tick();
       }
     } else if (body && typeof body.size === "number" && typeof body.slice === "function") {
       // Blob (handed over from the Train tab): slice it so each chunk is small.
@@ -1127,7 +1371,7 @@ async function saveStreamToApp(body, total, rawName) {
         const buf = await part.arrayBuffer();
         await writable.write(new Uint8Array(buf));
         loaded += buf.byteLength;
-        queuePaint();
+        tick();
       }
     } else {
       throw new Error("the model file could not be read.");
@@ -1135,19 +1379,11 @@ async function saveStreamToApp(body, total, rawName) {
     await writable.close();
   } catch (err) {
     try { await writable.abort(); } catch { /* already closed */ }
-    try { await dir.removeEntry(file); } catch { /* nothing written */ }
+    await dropSaveTarget(target);
     throw err;
-  } finally {
-    if (paintFrame) cancelAnimationFrame(paintFrame);
   }
-  if (loaded <= 0) {
-    try { await dir.removeEntry(file); } catch { /* ignore */ }
-    throw new Error("the download was empty.");
-  }
-  const entry = { id, name: cleanModelName(rawName, "My model"), file, bytes: loaded, addedAt: Date.now() };
-  state.myModels.unshift(entry);
-  saveMyModels();
-  return entry;
+  if (typeof notify === "function") { try { notify(loaded, total || loaded); } catch { /* ignore */ } }
+  return finishSaveTarget(target, loaded);
 }
 
 // The Train page can hand a finished model straight to this tab across origins
@@ -1168,36 +1404,52 @@ function setupStudioImport() {
     }
   } catch { return; }
   if (!requested) return;
+  // Tell the Train tab how the copy is going, so it can show the same
+  // "Transferring your new model…" percentage while both tabs are open.
+  const notifyTrain = (msg) => {
+    try { if (window.opener) window.opener.postMessage(msg, "*"); } catch { /* opener closed */ }
+  };
   window.addEventListener("message", async (event) => {
     const data = event.data;
     if (!data || typeof data !== "object" || data.type !== "KILN_IMPORT_GGUF") return;
     if (window.opener && event.source !== window.opener) return;
     const blob = data.blob;
+    const label = cleanModelName(data.name, "My model");
     if (!(blob instanceof Blob) || !blob.size) {
+      notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: "The Train page sent an empty model file.", name: label });
       setNotice("The Train page sent an empty model file. Press Save to Chat there again, or press Download next to kiln_model.gguf.", "warn");
       return;
     }
     if (!device.canSave) {
+      notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: "This browser can't keep saved models between visits.", name: label });
       setNotice("This browser can't keep saved models between visits (private windows often block it). On the Train page, press “Keep a backup copy” or Download next to kiln_model.gguf instead, then open it under Models → Advanced.", "warn");
       return;
     }
     if (state.busy) {
+      notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: "Kiln Chat was busy with another model. Press Save to Chat again in a moment.", name: label });
       setNotice("Kiln is busy with another model right now, so the model sent from the Train page was not saved. Wait for this to finish, then press Save to Chat there again.", "warn");
       return;
     }
-    const label = cleanModelName(data.name, "My model");
+    const total = blob.size || 0;
     state.busy = "loading";
-    state.load = { id: null, name: label, fromCache: false, local: false, mode: "save", controller: new AbortController() };
+    state.load = {
+      id: null, name: label, fromCache: false, local: false, mode: "save", controller: new AbortController(), samples: [],
+      onSaveProgress: (loaded, all) => notifyTrain({ type: "KILN_IMPORT_PROGRESS", loaded, total: all || total, name: label }),
+    };
     state.progress.delete("__save__");
+    notifyTrain({ type: "KILN_IMPORT_PROGRESS", loaded: 0, total, name: label });
     renderAll();
     let saved = null;
     try {
       if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
-      await saveStreamToApp(blob, blob.size || 0, label);
+      await saveStreamToApp(blob, total, label);
       await refreshMyModels();
       saved = state.myModels[0] || null;
+      if (saved) notifyTrain({ type: "KILN_IMPORT_DONE", ok: true, bytes: saved.bytes, name: saved.name });
+      else notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: "The model could not be stored.", name: label });
     } catch (err) {
       console.error(err);
+      notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: friendlyError(err), name: label });
       setNotice(`Couldn't save the model sent by the Train page: ${friendlyError(err)}`, "warn");
     } finally {
       state.busy = null;
@@ -1289,7 +1541,7 @@ async function saveFromTrainLink() {
   if (state.busy) return;
   const label = cleanModelName(name, "My model");
   state.busy = "loading";
-  state.load = { id: null, name: label, fromCache: false, local: false, mode: "save", controller: new AbortController() };
+  state.load = { id: null, name: label, fromCache: false, local: false, mode: "save", controller: new AbortController(), samples: [] };
   state.progress.delete("__save__");
   renderAll();
   let saved = null;
@@ -1453,14 +1705,16 @@ function replyLimits(engine) {
 }
 // Generation settings. Tiny models drift easily, so they sample less freely;
 // small models up to about 1.7 GB get a steadier preset than larger ones.
+// repeat_last_n: 64 and penalty_freq: 0.1 widen the anti-loop penalty: a small
+// fine-tune that learned lots of Markdown can otherwise repeat "**" forever.
 function samplingFor(bytes) {
   if (bytes < 200e6) {
-    return { system: TINY_SYSTEM_PROMPT, temperature: 0.4, top_p: 0.9, top_k: 30, repeat_penalty: 1.1 };
+    return { system: TINY_SYSTEM_PROMPT, temperature: 0.4, top_p: 0.9, top_k: 30, repeat_penalty: 1.15, repeat_last_n: 64, penalty_freq: 0.1 };
   }
   if (bytes <= 1.2e9) {
-    return { system: SYSTEM_PROMPT, temperature: 0.35, top_p: 0.9, top_k: 30, repeat_penalty: 1.12 };
+    return { system: SYSTEM_PROMPT, temperature: 0.35, top_p: 0.9, top_k: 30, repeat_penalty: 1.15, repeat_last_n: 64, penalty_freq: 0.1 };
   }
-  return { system: SYSTEM_PROMPT, temperature: 0.7, top_p: 0.9, top_k: 40, repeat_penalty: 1.08 };
+  return { system: SYSTEM_PROMPT, temperature: 0.7, top_p: 0.9, top_k: 40, repeat_penalty: 1.08, repeat_last_n: 64, penalty_freq: 0.1 };
 }
 
 /* ---------- Reference notes: small text files the model may quote ---------- */
@@ -1649,6 +1903,10 @@ async function deepCheckAnswer(engine, draft, question, limits, signal) {
     top_p: 0.9,
     top_k: 20,
     repeat_penalty: 1.1,
+    repeat_last_n: 64,
+    penalty_repeat: 1.1,
+    penalty_last_n: 64,
+    penalty_freq: 0.1,
     abortSignal: signal,
     stream: false,
   };
@@ -1751,8 +2009,20 @@ async function generate(chat) {
     top_p: sampling.top_p,
     top_k: sampling.top_k,
     repeat_penalty: sampling.repeat_penalty,
+    repeat_last_n: sampling.repeat_last_n,
     abortSignal: controller.signal,
   };
+  // wllama hands these keys to llama.cpp's sampler. The chat (OpenAI-style) names are
+  // repeat_penalty / repeat_last_n; the sampler's own names are penalty_repeat /
+  // penalty_last_n / penalty_freq. Send the sampler names too, with the same values,
+  // so the penalty applies whichever set a given wllama build reads. If the engine
+  // refuses the extra keys, the first request throws and the retry below drops them.
+  const aliasParams = {
+    penalty_repeat: sampling.repeat_penalty,
+    penalty_last_n: sampling.repeat_last_n,
+    penalty_freq: sampling.penalty_freq,
+  };
+  let useAliases = true;
   // Model-specific chat-template switches (e.g. Qwen3's enable_thinking).
   // Only local catalog models carry them; an uploaded GGUF uses its defaults.
   const catalogModel = engine?.modelId ? modelById(engine.modelId) : null;
@@ -1775,7 +2045,7 @@ async function generate(chat) {
     frame = requestAnimationFrame(() => {
       frame = 0;
       const target = pendingBubble();
-      if (target) target.replaceChildren(...renderRich(reply.content), makeCaret());
+      if (target) target.replaceChildren(...renderReply(reply.content, true), makeCaret());
       followStream();
     });
   };
@@ -1801,7 +2071,17 @@ async function generate(chat) {
 
   try {
     // 1. Stream the reply. This is the normal path: text shows up as it is written.
-    const stream = await engine.wllama.createChatCompletion({ ...params, stream: true });
+    let stream;
+    try {
+      stream = await engine.wllama.createChatCompletion({ ...params, ...(useAliases ? aliasParams : {}), stream: true });
+    } catch (startErr) {
+      if (!useAliases || controller.signal.aborted) throw startErr;
+      // The engine did not accept the sampler-style penalty names: keep chatting
+      // with the OpenAI-style ones only.
+      useAliases = false;
+      diagLog("sampling.aliasRetry", { error: String(startErr && startErr.message || startErr).slice(0, 120) });
+      stream = await engine.wllama.createChatCompletion({ ...params, stream: true });
+    }
     for await (const chunk of stream) {
       const problem = chunkError(chunk);
       if (problem) throw new Error(problem);
@@ -1821,7 +2101,7 @@ async function generate(chat) {
     if (!reply.content.trim() && !controller.signal.aborted) {
       const bubble = pendingBubble();
       if (bubble) bubble.replaceChildren(...renderRich("Writing the answer…"), makeCaret());
-      const res = await engine.wllama.createChatCompletion({ ...params, stream: false });
+      const res = await engine.wllama.createChatCompletion({ ...params, ...(useAliases ? aliasParams : {}), stream: false });
       const problem = chunkError(res);
       if (problem) throw new Error(problem);
       const full = chunkText(res);
@@ -2060,6 +2340,51 @@ function renderRich(text) {
   return nodes;
 }
 
+// Splits a reply into its reasoning and its answer. Handles:
+//   <think>reasoning</think> then the answer        (fine-tunes trained with think blocks)
+//   <think>reasoning ...                            (unclosed: still streaming, or cut off)
+//   reasoning</think> then the answer               (templates that open the block themselves)
+// No tags at all: the whole text is the answer.
+function splitThink(text) {
+  const raw = String(text || "");
+  const m = raw.match(/<think>([\s\S]*?)(?:<\/think>|$)/i);
+  if (m) {
+    return {
+      think: m[1].trim(),
+      answer: (raw.slice(0, m.index) + raw.slice(m.index + m[0].length)).trim(),
+      open: !/<\/think>/i.test(m[0]),
+    };
+  }
+  const close = raw.search(/<\/think>/i);
+  if (close >= 0) return { think: raw.slice(0, close).trim(), answer: raw.slice(close + 8).trim(), open: false };
+  return { think: "", answer: raw, open: false };
+}
+
+// Renders an assistant reply as nodes: the <think> part becomes a muted, collapsible
+// box (plain text inside, set with textContent, so it stays safe), and the answer
+// below goes through renderRich. While the model is still inside its thinking block
+// the box starts open; once the answer starts it collapses.
+function renderReply(text, streaming = false) {
+  const { think, answer, open } = splitThink(text);
+  if (!think) return renderRich(answer);
+  const nodes = [];
+  const box = make("details", "think-box");
+  if (streaming && open) box.open = true;
+  const summary = make("summary");
+  summary.textContent = streaming && open ? "💭 Thinking…" : "💭 Thinking";
+  const body = make("div", "think-body");
+  body.textContent = think;
+  box.append(summary, body);
+  nodes.push(box);
+  if (answer) nodes.push(...renderRich(answer));
+  else if (!streaming) {
+    const note = make("p", "think-empty");
+    note.textContent = "The model wrote its thinking but no final answer. Press “Try again”, or rephrase your message.";
+    nodes.push(note);
+  }
+  return nodes;
+}
+
 const PROMPT_ICONS = {
   bulb: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z"/></svg>',
   pen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg>',
@@ -2147,7 +2472,7 @@ function renderThread() {
       think.textContent = "Thinking";
       bubble.append(think, caretEl());
     } else {
-      bubble.append(...renderRich(msg.content));
+      bubble.append(...renderReply(msg.content, !!msg.pending));
       if (msg.pending) bubble.append(caretEl());
     }
     col.append(bubble);
@@ -2226,19 +2551,26 @@ function etaText(sec) {
   return `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
+const SAVE_TITLE = "Transferring your new model…";
+const SAVE_TEXT = "Copying the model from your Colab session into Kiln. Keep both tabs open until this finishes — after that it opens without Colab and works offline.";
+
 function renderLoader() {
   const load = state.load;
   if (!load) return;
-  if (load.mode === "save") {
-    loaderTitle.textContent = `Saving ${load.name}`;
-    loaderText.textContent = "Copying the model from your Colab session into Kiln. Keep both tabs open until this finishes — after that it opens without Colab and works offline.";
+  const saving = load.mode === "save";
+  loaderEl.classList.toggle("is-save", saving);
+  loaderPct.hidden = !saving;
+  if (saving) {
+    loaderTitle.textContent = SAVE_TITLE;
+    loaderText.textContent = SAVE_TEXT;
     loaderCancel.hidden = false;
     const progress = state.progress.get("__save__");
     if (progress && progress.loaded > 0) paintSaveLoader(progress.loaded, progress.total);
     else {
+      loaderPct.textContent = "0%";
       loaderBar.classList.add("is-indeterminate");
       loaderFill.style.width = "";
-      loaderDetail.textContent = "";
+      loaderDetail.textContent = "Waiting for the first bytes…";
       loaderBar.removeAttribute("aria-valuenow");
     }
     return;
@@ -2286,17 +2618,21 @@ function paintLoader(loaded, total) {
 
 function paintSaveLoader(loaded, total) {
   if (state.busy !== "loading" || state.load?.mode !== "save") return;
-  loaderTitle.textContent = `Saving ${state.load.name}`;
-  loaderText.textContent = "Copying the model from your Colab session into Kiln. Keep both tabs open until this finishes — after that it opens without Colab and works offline.";
+  loaderTitle.textContent = SAVE_TITLE;
+  loaderText.textContent = SAVE_TEXT;
   loaderBar.classList.remove("is-indeterminate");
   if (total > 0) {
     const pct = Math.max(0, Math.min(100, (loaded / total) * 100));
+    const shown = Math.min(100, Math.round(pct));
+    loaderPct.textContent = `${shown}%`;
     loaderFill.style.width = `${Math.max(1, pct)}%`;
-    loaderDetail.textContent = `${formatSize(loaded)} of ${formatSize(total)} · ${Math.round(pct)}%`;
-    loaderBar.setAttribute("aria-valuenow", String(Math.round(pct)));
+    const speed = speedText(state.load.samples, loaded, total);
+    loaderDetail.textContent = `${formatSize(loaded)} of ${formatSize(total)}${speed ? " · " + speed : ""}`;
+    loaderBar.setAttribute("aria-valuenow", String(shown));
   } else {
+    loaderPct.textContent = formatSize(loaded);
     loaderFill.style.width = "100%";
-    loaderDetail.textContent = `${formatSize(loaded)} saved…`;
+    loaderDetail.textContent = `${formatSize(loaded)} received…`;
     loaderBar.removeAttribute("aria-valuenow");
   }
 }
@@ -2388,6 +2724,68 @@ function actionButton(label, cls, handler) {
   return btn;
 }
 
+// Make a model row behave like a carousel: native swipe on touch screens, drag
+// with a mouse, and the two arrow buttons. Arrows disable themselves at either
+// end and a soft fade hints that there are more cards to the side.
+function wireCarousel(c) {
+  const { list, wrap, prev, next } = c;
+  const step = () => {
+    const card = list.querySelector(".model");
+    const w = card ? card.getBoundingClientRect().width : 280;
+    return Math.max(200, w + 10);
+  };
+  prev.addEventListener("click", () => list.scrollBy({ left: -step(), behavior: "smooth" }));
+  next.addEventListener("click", () => list.scrollBy({ left: step(), behavior: "smooth" }));
+  const update = () => {
+    const max = Math.max(0, list.scrollWidth - list.clientWidth);
+    const left = list.scrollLeft;
+    const atStart = left <= 4;
+    const atEnd = left >= max - 4;
+    prev.disabled = atStart;
+    next.disabled = atEnd;
+    wrap.classList.toggle("is-start", atStart);
+    wrap.classList.toggle("is-end", atEnd);
+  };
+  list.addEventListener("scroll", update, { passive: true });
+  // Mouse drag-to-scroll (touch and pen keep the browser's native swipe).
+  let drag = null;
+  let dragged = false;
+  list.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    drag = { x: e.clientX, left: list.scrollLeft, id: e.pointerId };
+    dragged = false;
+  });
+  list.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    if (!dragged && Math.abs(dx) < 6) return;
+    dragged = true;
+    list.classList.add("is-dragging");
+    list.scrollLeft = drag.left - dx;
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    drag = null;
+    list.classList.remove("is-dragging");
+    update();
+  };
+  list.addEventListener("pointerup", endDrag);
+  list.addEventListener("pointercancel", endDrag);
+  list.addEventListener("pointerleave", endDrag);
+  // A drag that ends on a button inside a card must not also press it.
+  list.addEventListener("click", (e) => {
+    if (!dragged) return;
+    dragged = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  if (typeof ResizeObserver === "function") {
+    try { new ResizeObserver(update).observe(list); } catch { /* ignore */ }
+  }
+  update();
+  requestAnimationFrame(update);
+}
+
 function renderModels() {
   renderMyModels();
   modelGroups.replaceChildren();
@@ -2397,34 +2795,54 @@ function renderModels() {
   let anyInstalled = false;
 
   // One section per group, in the order defined in models.js. Any model not
-  // listed in MODEL_GROUPS still shows up, in a final section of its own.
+  // listed in MODEL_GROUPS still shows up, in a final section of its own. Each
+  // section is a horizontal carousel: swipe on touch, drag with a mouse, or use
+  // the arrows, so a longer model list never becomes a wall of stacked cards.
   const byId = new Map(MODELS.map((m) => [m.id, m]));
   const placed = new Set();
   const plan = [];
+  const carousels = [];
+  const addCarousel = (label, hint, items) => {
+    const section = make("section", "model-group");
+    const head = make("header", "group-head");
+    const text = make("div", "group-head-text");
+    if (label) {
+      const title = make("h3");
+      title.textContent = label;
+      text.append(title);
+    }
+    if (hint) {
+      const hintEl = make("p");
+      hintEl.textContent = hint;
+      text.append(hintEl);
+    }
+    const nav = make("div", "carousel-nav");
+    const prev = make("button", "carousel-btn");
+    prev.type = "button";
+    prev.textContent = "‹";
+    prev.setAttribute("aria-label", `Show earlier models${label ? " in " + label : ""}`);
+    const next = make("button", "carousel-btn");
+    next.type = "button";
+    next.textContent = "›";
+    next.setAttribute("aria-label", `Show more models${label ? " in " + label : ""}`);
+    nav.append(prev, next);
+    head.append(text, nav);
+    const wrap = make("div", "carousel");
+    const list = make("ul", "model-list");
+    wrap.append(list);
+    section.append(head, wrap);
+    modelGroups.append(section);
+    carousels.push({ list, wrap, prev, next });
+    for (const model of items) plan.push({ model, list });
+  };
   for (const group of MODEL_GROUPS) {
     const items = group.ids.map((id) => byId.get(id)).filter(Boolean);
     if (!items.length) continue;
     items.forEach((m) => placed.add(m.id));
-    const section = make("section", "model-group");
-    const head = make("header", "group-head");
-    const title = make("h3");
-    title.textContent = group.label;
-    const hint = make("p");
-    hint.textContent = group.hint;
-    head.append(title, hint);
-    const list = make("ul", "model-list");
-    section.append(head, list);
-    modelGroups.append(section);
-    for (const model of items) plan.push({ model, list });
+    addCarousel(group.label, group.hint, items);
   }
   const rest = MODELS.filter((m) => !placed.has(m.id));
-  if (rest.length) {
-    const section = make("section", "model-group");
-    const list = make("ul", "model-list");
-    section.append(list);
-    modelGroups.append(section);
-    for (const model of rest) plan.push({ model, list });
-  }
+  if (rest.length) addCarousel("More models", "Swipe sideways for more", rest);
 
   for (const { model, list } of plan) {
     const li = make("li", `model${loadedId === model.id ? " is-inuse" : ""}`);
@@ -2513,6 +2931,7 @@ function renderModels() {
     li.append(foot);
     list.append(li);
   }
+  for (const c of carousels) wireCarousel(c);
 
   // Storage + foot
   let storedBytes = 0;
