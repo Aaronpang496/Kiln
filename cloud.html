@@ -4632,7 +4632,7 @@ function renderDetail(entry) {
       ? "index.html?keep=" + encodeURIComponent(((entry.apiBase && entry.apiBase !== API) ? entry.apiBase : "") + artPath)
         + "&name=" + encodeURIComponent(keepLabel) + (trainedSys ? "&sys=" + encodeURIComponent(trainedSys) : "")
       : null;
-    const keep = a.name === "kiln_model.gguf" ? { entry, artPath, keepUrl, label: keepLabel, sys: trainedSys, name: a.name, size: Number(a.size) || 0 } : null;
+    const keep = a.name === "kiln_model.gguf" ? { entry, artPath, keepUrl, label: keepLabel, sys: trainedSys, name: a.name, size: Number(a.size) || 0, sha256: a.sha256 || "" } : null;
     artList.append(fileRow(a.name, fmtBytes(a.size) + " \u00b7 " + (fmtAgo(a.created) || ""), artPath, a.name, entry.apiBase, keepUrl, keep));
   }
   const ckList = $("jb-d-checkpoints");
@@ -4934,6 +4934,31 @@ function leaveForChat(keep, detail) {
 // next one. Nothing larger than one chunk is ever held in memory on either
 // side. If the link drops, pressing Open in Kiln again resumes from the offset
 // Chat stored; the download link stays hidden until a transfer actually stops.
+// Timing for the streamed hand-off. Chunk retries use exponential backoff; a
+// chunk that gets no ACK is checked with a PING before anything is resent, and
+// the Chat window is polled while a transfer is busy so a closed tab is
+// noticed straight away instead of after a long timeout.
+const XFER_TIMING = {
+  ackMs: 45000,     // how long Chat has to acknowledge one chunk before we ping it
+  pingMs: 4000,     // how long Chat has to answer a liveness ping
+  doneMs: 120000,   // how long Chat has to finish the checksum + save at the end
+  pollMs: 500,      // how often the Chat window is checked for being closed
+  stallMs: 15000,   // a fetch slower than this shrinks the next chunk
+  retryMs: 600,     // first backoff between chunk retries (doubles each try)
+  paintMs: 180,     // progress repaint interval while chunks stream in
+};
+// Smallest chunk the adaptive sizing steps down to on a flaky mobile link.
+const CHUNK_MIN_BYTES = 1 * 1024 * 1024;
+
+// Stream the finished model from the Colab session to the opened Kiln Chat tab
+// in 1-4 MB chunks: fetch a range, post it (zero-copy, transferred), wait for
+// Chat to write it to OPFS and acknowledge the byte offset, then send the next.
+// One chunk may be fetched ahead (at most one, so memory stays bounded) while
+// Chat stores the previous one. Each fetch has bounded retries with backoff;
+// the chunk size starts at 4 MB and steps down (2 MB, 1 MB) when fetches stall
+// or fail, and grows back after fast ones. If the link drops, pressing Open in
+// Kiln again resumes from the offset + receipt Chat stored; the download link
+// stays hidden until a transfer actually stops.
 function startSaveToChat(event, keep) {
   event.preventDefault();
   const key = keep.entry.id + ":" + keep.name;
@@ -4941,6 +4966,9 @@ function startSaveToChat(event, keep) {
   const modelUrl = new URL(((keep.entry.apiBase && keep.entry.apiBase !== API) ? keep.entry.apiBase : "") + keep.artPath, location.href).href;
   const fallbackName = keep.name || "kiln_model.gguf";
   const declaredTotal = Number(keep.size) || 0;
+  // SHA-256 of the finished file, computed by the training session. Sent with
+  // BEGIN so Kiln Chat can verify (and quarantine a damaged copy) before listing it.
+  const expectedSha = /^[0-9a-f]{64}$/i.test(String(keep.sha256 || "")) ? String(keep.sha256).toLowerCase() : "";
   // Open the Chat tab first, inside the click, so pop-up blockers allow it.
   // Relative index.html works from the published site and from a tunnel page
   // (the studio redirects it to the published site, query included).
@@ -4954,7 +4982,7 @@ function startSaveToChat(event, keep) {
   const session = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const st = {
     status: "busy", phase: "opening", saved: 0, pct: 0, error: "", tone: "",
-    total: declaredTotal, samples: [],
+    total: declaredTotal, samples: [], chunk: CHUNK_BYTES,
     fallbackUrl: modelUrl, fallbackName,
     note: "Opening Kiln Chat\u2026 nothing is downloaded to your device.", talk: null,
   };
@@ -4963,11 +4991,17 @@ function startSaveToChat(event, keep) {
   stopXferTalk(xferTalk); // a previous transfer is superseded by this click
   xferTalk = talk;
   let pending = null;      // the one reply this transfer is waiting for
+  let closedTimer = 0;
+  let paintAt = 0, paintTimer = 0;
 
   const clearPending = () => {
     if (!pending) return;
     clearTimeout(pending.timer);
     pending = null;
+  };
+  const stopWatch = () => {
+    if (closedTimer) { clearInterval(closedTimer); closedTimer = 0; }
+    if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
   };
   const settle = (kinds, data) => {
     if (!pending || !kinds.includes(data.type)) return false;
@@ -4990,6 +5024,25 @@ function startSaveToChat(event, keep) {
     catch (err) { clearPending(); throw new Error("Couldn't reach the Chat tab."); }
     return p;
   };
+  // Throttled progress repaint: one paint per ~180 ms while chunks arrive, so a
+  // fast LAN transfer does not re-render the panel for every chunk.
+  const paintSoon = () => {
+    const now = performance.now();
+    if (now - paintAt >= XFER_TIMING.paintMs) { paintAt = now; renderXfer(); return; }
+    if (paintTimer) return;
+    paintTimer = setTimeout(() => { paintTimer = 0; paintAt = performance.now(); renderXfer(); }, XFER_TIMING.paintMs);
+  };
+  // Is the Chat tab still there? A closed tab ends the transfer at once with
+  // the bytes kept for resume instead of waiting for a timeout.
+  const watchChat = () => {
+    if (closedTimer) clearInterval(closedTimer);
+    closedTimer = setInterval(() => {
+      if (st.status !== "busy") { clearInterval(closedTimer); closedTimer = 0; return; }
+      let gone = false;
+      try { gone = !!chatWin.closed; } catch { gone = true; }
+      if (gone) failHandoff(new Error("The Kiln Chat tab was closed. Press Open in Kiln again to resume from " + fmtBytes(st.saved || 0) + "."));
+    }, XFER_TIMING.pollMs);
+  };
 
   const completeSuccess = (data) => {
     const now = handoffs.get(key);
@@ -5003,6 +5056,7 @@ function startSaveToChat(event, keep) {
     st.note = "Saved in Kiln Chat \u2014 open the Chat tab and pick it under Your models. It works offline and without Colab.";
     st.talk = null;
     stopXferTalk(talk);
+    stopWatch();
     clearPending();
     renderAll();
     if (xferHideTimer) clearTimeout(xferHideTimer);
@@ -5022,6 +5076,7 @@ function startSaveToChat(event, keep) {
     st.error = msg;
     st.talk = null;
     stopXferTalk(talk);
+    stopWatch();
     clearPending();
     // The note survives re-renders; the quiet Download fallback is revealed in
     // fileRow and the transfer panel only now, because phase is "error".
@@ -5041,7 +5096,7 @@ function startSaveToChat(event, keep) {
     if (data.type === "KILN_IMPORT_PROGRESS") {
       if (st.status !== "busy" || st.phase !== "transferring") return;
       const loaded = Math.max(0, Number(data.loaded) || 0);
-      if (loaded > st.saved && loaded <= (Number(st.total) || loaded)) { noteXferSaved(st, loaded); renderXfer(); }
+      if (loaded > st.saved && loaded <= (Number(st.total) || loaded)) { noteXferSaved(st, loaded); paintSoon(); }
       return;
     }
     if (data.type === "KILN_IMPORT_DONE") {
@@ -5055,8 +5110,9 @@ function startSaveToChat(event, keep) {
 
   (async () => {
     try {
+      watchChat();
       // 1. The Chat tab announces it is open (KILN_READY), then BEGIN asks
-      // where to start: 0 for a new model, or the byte offset already in OPFS.
+      // where to start: 0 for a new model, or the verified byte offset already in OPFS.
       const ready = await waitFor(["KILN_READY", "KILN_IMPORT_READY"], 20000);
       if (!ready) throw new Error("The Chat tab did not answer.");
       if (declaredTotal <= 0) throw new Error("the model size was not reported by the training session.");
@@ -5064,7 +5120,7 @@ function startSaveToChat(event, keep) {
       renderAll();
       let res = await ask({
         type: "KILN_IMPORT_BEGIN", session, key, name: keep.label || "kiln_model.gguf",
-        size: declaredTotal, sys: keep.sys || "",
+        size: declaredTotal, sys: keep.sys || "", sha256: expectedSha,
       }, ["KILN_IMPORT_READY", "KILN_IMPORT_DONE"], [], 20000);
       throwIfDone(res);
       let total = Number(res.total) || declaredTotal;
@@ -5074,58 +5130,118 @@ function startSaveToChat(event, keep) {
       noteXferSaved(st, offset);
       st.phase = "transferring";
       st.error = "";
-      st.note = offset > 0
-        ? "Resuming at " + fmtBytes(offset) + " of " + fmtBytes(total) + " \u2014 streaming 4 MB chunks straight into Kiln Chat\u2026"
-        : "Streaming 4 MB chunks straight into Kiln Chat\u2026";
+      st.note = (offset > 0
+        ? "Resuming at " + fmtBytes(offset) + " of " + fmtBytes(total) + " \u2014 streaming chunks straight into Kiln Chat\u2026"
+        : "Streaming chunks straight into Kiln Chat\u2026");
       renderAll();
 
-      // 2. Fetch one chunk at a time and wait for Chat's ACK before the next.
-      while (offset < total) {
-        if (st.status !== "busy") return;
-        const start = offset;
-        const end = Math.min(total, start + CHUNK_BYTES) - 1;
-        let buf = null;
+      // 2. Fetch and send chunks. The chunk size adapts (4 MB, stepping down to
+      // 2 MB and 1 MB when a fetch stalls or fails), and one chunk is prefetched
+      // while Chat stores the previous one.
+      let chunkSize = CHUNK_BYTES;
+      let fastStreak = 0;
+      const shrink = () => { if (chunkSize > CHUNK_MIN_BYTES) { chunkSize = Math.max(CHUNK_MIN_BYTES, Math.floor(chunkSize / 2)); st.chunk = chunkSize; } };
+      const fetchChunk = async (start) => {
         let attempt = 0;
         for (;;) {
           attempt += 1;
+          const size = Math.min(chunkSize, total - start);
+          const end = start + size - 1;
+          const t0 = performance.now();
           try {
-            buf = await fetchModelChunk(modelUrl, start, end, total);
-            break;
+            const buf = await fetchModelChunk(modelUrl, start, end, total);
+            const took = performance.now() - t0;
+            if (took > XFER_TIMING.stallMs) { fastStreak = 0; shrink(); }
+            else {
+              fastStreak += 1;
+              if (fastStreak >= 4 && chunkSize < CHUNK_BYTES) { chunkSize = Math.min(CHUNK_BYTES, chunkSize * 2); st.chunk = chunkSize; fastStreak = 0; }
+            }
+            return buf;
           } catch (err) {
             const fatal = /link expired|different byte range/i.test(String(err && err.message || ""));
-            if (fatal || attempt >= CHUNK_RETRIES || chatWin.closed || st.status !== "busy") throw err;
+            let closed = false;
+            try { closed = !!chatWin.closed; } catch { closed = true; }
+            if (fatal || attempt >= CHUNK_RETRIES || closed || st.status !== "busy") throw err;
+            // Flaky link: back off (600 ms, 1.2 s, ...) and retry a smaller chunk.
+            fastStreak = 0;
+            shrink();
             st.note = "Connection hiccup \u2014 retrying the chunk from " + fmtBytes(start) + "\u2026";
             renderAll();
-            await new Promise((r) => setTimeout(r, 600 * attempt));
+            await new Promise((r) => setTimeout(r, Math.min(4000, XFER_TIMING.retryMs * Math.pow(2, attempt - 1))));
+            if (st.status !== "busy") throw err;
           }
         }
-        const buffer = buf;
-        buf = null;
-        res = await ask({
-          type: "KILN_IMPORT_CHUNK", session, offset: start, data: buffer, total,
-        }, ["KILN_IMPORT_ACK", "KILN_IMPORT_DONE"], [buffer], 45000);
-        throwIfDone(res);
-        const next = Math.max(0, Number(res.offset) || 0);
-        if (next <= start) {
-          // Chat is at a different offset than we thought (rare): it told us
-          // where it really is, so continue from there instead of restarting.
-          if (next === start) throw new Error("Kiln Chat could not store the chunk. Press Open in Kiln again to retry.");
-          offset = next;
-          noteXferSaved(st, offset);
+      };
+      const prefetch = (start) => {
+        if (start >= total || st.status !== "busy") return null;
+        const p = fetchChunk(start);
+        p.catch(() => {}); // a superseded prefetch must not surface as an unhandled rejection
+        return { start, promise: p };
+      };
+      // Ask Chat whether it is alive and where it really is (used when an ACK times out).
+      const pingChat = async () => {
+        try {
+          return await ask({ type: "KILN_IMPORT_PING", session }, ["KILN_IMPORT_ACK", "KILN_IMPORT_DONE"], [], XFER_TIMING.pingMs);
+        } catch { return null; }
+      };
+      let ahead = prefetch(offset);
+      while (offset < total) {
+        if (st.status !== "busy") return;
+        if (!ahead || ahead.start !== offset) ahead = prefetch(offset);
+        const got = ahead;
+        ahead = null;
+        let buffer;
+        try { buffer = await got.promise; } catch (err) { if (st.status === "busy") throw err; return; }
+        if (st.status !== "busy") return;
+        const start = got.start;
+        let len = buffer.byteLength;
+        if (!(len > 0) || start + len > total) throw new Error("the training session sent an invalid chunk.");
+        // Fetch the following chunk while Chat stores this one (bounded: one ahead).
+        ahead = prefetch(start + len);
+        let stored = 0;
+        for (let tries = 0; ; tries += 1) {
+          if (st.status !== "busy") return;
+          let reply = null;
+          try {
+            reply = await ask({
+              type: "KILN_IMPORT_CHUNK", session, offset: start, data: buffer, total,
+            }, ["KILN_IMPORT_ACK", "KILN_IMPORT_DONE"], [buffer], XFER_TIMING.ackMs);
+          } catch (err) {
+            if (!/stopped answering/.test(String(err && err.message || ""))) throw err;
+            // No ACK in time: ping Chat. If it is alive and still at `start`,
+            // the chunk never arrived (or was not stored), so send it again.
+            const pong = await pingChat();
+            if (!pong) throw new Error("Kiln Chat stopped answering. Switch to the Chat tab and press Open in Kiln again to resume.");
+            if (pong.type === "KILN_IMPORT_DONE") throwIfDone(pong);
+            reply = pong;
+          }
+          throwIfDone(reply);
+          const next = Math.max(0, Number(reply.offset) || 0);
+          if (next >= start + len) { stored = next; break; }
+          if (next > start) { stored = next; break; } // part of this chunk is stored; continue from there
+          // Chat is alive at the same offset: refetch the chunk (the buffer was
+          // transferred, so it cannot be posted twice) and send it again.
+          if (tries + 1 >= CHUNK_RETRIES) throw new Error("Kiln Chat could not store the chunk. Press Open in Kiln again to retry.");
+          shrink();
+          st.note = "Kiln Chat did not confirm the chunk \u2014 sending it again from " + fmtBytes(start) + "\u2026";
           renderAll();
-          continue;
+          await new Promise((r) => setTimeout(r, Math.min(4000, XFER_TIMING.retryMs * Math.pow(2, tries))));
+          if (st.status !== "busy") return;
+          buffer = await fetchChunk(start);
+          len = buffer.byteLength;
         }
-        offset = Math.min(total, next);
+        offset = Math.min(total, Math.max(stored, start + 1));
         noteXferSaved(st, offset);
-        renderXfer();
+        paintSoon();
         const noteEl = document.querySelector('.jb-file-note[data-keep="' + key + '"]');
         st.note = "Streaming to Kiln Chat\u2026 " + fmtBytes(offset) + " of " + fmtBytes(total) + " stored.";
         if (noteEl) noteEl.textContent = st.note;
       }
 
-      // 3. The last ACK means every byte is in OPFS; wait for Chat's DONE.
+      // 3. The last ACK means every byte is in OPFS; wait for Chat to finish
+      // the size/SHA-256 check and list the model.
       if (st.status !== "busy") return;
-      res = await waitFor(["KILN_IMPORT_DONE"], 45000);
+      res = await waitFor(["KILN_IMPORT_DONE"], XFER_TIMING.doneMs);
       throwIfDone(res);
     } catch (err) {
       failHandoff(err);

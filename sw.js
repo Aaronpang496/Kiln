@@ -12,7 +12,7 @@
      breaks navigations); they are rebuilt with `new Response(...)` when reused.
    - navigator.onLine is only a hint; no forced reloads happen inside the worker.
    - Bump VERSION together with the ?v= tag in index.html / docs.html / kiln-chat.js. */
-const VERSION = "20270101a";
+const VERSION = "20270101b";
 const CACHE = "kiln-shell-" + VERSION;
 const SHELL = [
   "./",
@@ -23,6 +23,7 @@ const SHELL = [
   "pages.css",
   "kiln-chat.js",
   "kiln-pages.js",
+  "kiln-import-worker.js",
   "index.js",
   "manifest.json",
   "icon-192.png",
