@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#070b18">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Kiln">
   <meta name="description" content="Kiln is a private AI workspace in your browser. Download a small chat model once, chat offline, and fine-tune your own model on a free cloud GPU.">
   <title>Kiln — private AI chat in your browser</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236a5cff'/%3E%3Cstop offset='1' stop-color='%23b06bff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M16 5.5c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 1.6-5 3.2-6.6.2 2 1 3.2 2 4-.4-4 .5-7.2.8-10.4z' fill='%23fff'/%3E%3C/svg%3E">
@@ -27,15 +33,16 @@
   root.dataset.dayHue = String(hue);
 })();
   </script>
-  <link rel="stylesheet" href="chat.css?v=20261230r">
+  <link rel="stylesheet" href="chat.css?v=20270101a">
 </head>
 <body class="chat-body">
   <a class="skip" href="#input">Skip to chat</a>
   <!-- Staged startup notice: nothing shows for the first 10 seconds (normal
        start is well under a second). After 10 s a calm "still getting ready"
        line appears; only after 25 s — a real stall — does it explain how to
-       reload. Kiln has no service worker; the ?v= tags on its files are what
-       make updates load cleanly. -->
+       reload. The offline shell service worker never blocks startup (it is
+       feature-guarded and only runs on https/localhost); the ?v= tags on the
+       files are what make updates load cleanly. -->
   <div id="boot-warn" hidden role="status" aria-live="polite">
     <span id="boot-warn-text"></span>
     <span id="boot-warn-tip" hidden>
@@ -102,8 +109,11 @@
         <header class="chats-head">
           <span class="chats-dot" aria-hidden="true"></span>
           <span>Chats</span>
+          <button id="export-chats" type="button" hidden title="Save all chats to a JSON file">Export</button>
+          <button id="import-chats" type="button" title="Load chats from a Kiln export file">Import</button>
           <button id="clear-chats" type="button" hidden>Clear all</button>
         </header>
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
         <ul class="chat-list" id="chat-list"></ul>
         <p class="chat-list-empty" id="chat-list-empty">Your conversations will show up here.</p>
       </section>
@@ -169,6 +179,7 @@
           <strong id="loader-title">Getting things ready</strong>
           <p id="loader-text">One moment&hellip;</p>
           <div class="bar" id="loader-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i id="loader-fill"></i></div>
+          <strong class="loader-pct" id="loader-pct" hidden>0%</strong>
           <small id="loader-detail"></small>
           <button class="btn btn-quiet" id="loader-cancel" type="button">Cancel</button>
         </div>
@@ -183,6 +194,7 @@
           </div>
           <div class="notice" id="notice" hidden role="status">
             <span id="notice-text"></span>
+            <button id="notice-action" type="button" hidden></button>
             <button id="notice-close" type="button" aria-label="Dismiss message">&times;</button>
           </div>
           <div class="notes-bar" id="notes-bar" hidden aria-label="Notes the model can read"></div>
@@ -225,22 +237,27 @@
               <span class="local-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
               </span>
-              <span><strong>Open a GGUF file (.gguf)</strong><small>A model file someone shared, or one you downloaded. It opens in this tab and is forgotten when you close it. To keep a model you trained, press &ldquo;Save to Chat&rdquo; on the Train page instead.</small></span>
+              <span><strong>Open a GGUF file (.gguf)</strong><small>A model file someone shared, or one you downloaded. It opens in this tab and is forgotten when you close it. To keep a model you trained, press &ldquo;Open in Kiln&rdquo; on the Train page instead.</small></span>
             </button>
             <input type="file" id="local-file" accept=".gguf" hidden>
           </div>
         </details>
         <p class="sheet-note" id="sheet-note"></p>
+        <details class="sheet-adv" id="sheet-compat">
+          <summary>This browser &amp; device</summary>
+          <ul class="compat-list" id="compat-list"></ul>
+        </details>
       </div>
     </div>
     <footer class="sheet-foot" id="sheet-foot">
       <span id="storage-info">Nothing stored yet</span>
+      <button id="copy-diag" type="button" title="Copy settings and the last events — never chat text — to paste into a help request">Copy diagnostics</button>
       <button id="remove-all" type="button" hidden>Remove downloaded models</button>
     </footer>
   </section>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script type="module" src="kiln-chat.js?v=20261230r"></script>
+  <script type="module" src="kiln-chat.js?v=20270101a"></script>
 </body>
 </html>
