@@ -4949,14 +4949,33 @@ const XFER_TIMING = {
 };
 // Smallest chunk the adaptive sizing steps down to on a flaky mobile link.
 const CHUNK_MIN_BYTES = 1 * 1024 * 1024;
+// Fast links grow up to 8 MB chunks to halve the request count over the tunnel.
+const CHUNK_MAX_BYTES = 8 * 1024 * 1024;
+// Up to 3 chunks are fetched at once and never more than 24 MB in flight, so the
+// tunnel latency overlaps while memory stays flat (transferable buffers).
+const XFER_WINDOW = 3;
+const XFER_WINDOW_BYTES = 24 * 1024 * 1024;
+// Phones (and low-memory devices) use a tighter window so iOS never feels
+// memory pressure mid-transfer; desktops and iPads use the full one.
+const XFER_WINDOW_MOBILE = (() => {
+  try {
+    if (typeof navigator === "undefined") return false;
+    if (/iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent || "")) return true;
+    const mem = Number(navigator.deviceMemory);
+    if (mem > 0 && mem <= 3) return true;
+  } catch { /* no navigator: desktop defaults */ }
+  return false;
+})();
+const XFER_WINDOW_MAX = XFER_WINDOW_MOBILE ? 2 : XFER_WINDOW;
+const XFER_WINDOW_BYTES_MAX = XFER_WINDOW_MOBILE ? 16 * 1024 * 1024 : XFER_WINDOW_BYTES;
 
 // Stream the finished model from the Colab session to the opened Kiln Chat tab
-// in 1-4 MB chunks: fetch a range, post it (zero-copy, transferred), wait for
+// in 1-8 MB chunks: fetch a range, post it (zero-copy, transferred), wait for
 // Chat to write it to OPFS and acknowledge the byte offset, then send the next.
-// One chunk may be fetched ahead (at most one, so memory stays bounded) while
-// Chat stores the previous one. Each fetch has bounded retries with backoff;
-// the chunk size starts at 4 MB and steps down (2 MB, 1 MB) when fetches stall
-// or fail, and grows back after fast ones. If the link drops, pressing Open in
+// A sliding window keeps up to 3 fetches in flight (max 24 MB) while Chat
+// stores the previous chunk. Each fetch has bounded retries with backoff; the
+// chunk size starts at 4 MB, steps down (2 MB, 1 MB) when fetches stall or fail,
+// and grows to 8 MB after fast ones. If the link drops, pressing Open in
 // Kiln again resumes from the offset + receipt Chat stored; the download link
 // stays hidden until a transfer actually stops.
 function startSaveToChat(event, keep) {
@@ -4999,9 +5018,37 @@ function startSaveToChat(event, keep) {
     clearTimeout(pending.timer);
     pending = null;
   };
+  // Keep the screen awake while chunks are streaming: iPad/iPhone Safari
+  // auto-locks after a couple of idle minutes and suspends the tab mid-copy.
+  // Released on success, error, cancel, or when the transfer is superseded.
+  let wake = null, wakeWanted = false;
+  const onWakeVisible = () => {
+    if (wakeWanted && !wake && typeof document !== "undefined" && document.visibilityState === "visible") keepAwake();
+  };
+  const keepAwake = async () => {
+    if (wakeWanted) return;
+    wakeWanted = true;
+    try { if (typeof document !== "undefined") document.addEventListener("visibilitychange", onWakeVisible); } catch { /* ignore */ }
+    try {
+      if (typeof navigator !== "undefined" && navigator.wakeLock && typeof navigator.wakeLock.request === "function") {
+        const w = await navigator.wakeLock.request("screen");
+        if (!wakeWanted) { try { w.release(); } catch { /* gone */ } return; }
+        wake = w;
+        w.addEventListener?.("release", () => { if (wake === w) wake = null; });
+      }
+    } catch { wake = null; }
+  };
+  const releaseAwake = () => {
+    wakeWanted = false;
+    const w = wake;
+    wake = null;
+    try { if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onWakeVisible); } catch { /* ignore */ }
+    try { if (w) w.release().catch(() => {}); } catch { /* already gone */ }
+  };
   const stopWatch = () => {
     if (closedTimer) { clearInterval(closedTimer); closedTimer = 0; }
     if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
+    releaseAwake();
   };
   const settle = (kinds, data) => {
     if (!pending || !kinds.includes(data.type)) return false;
@@ -5135,18 +5182,17 @@ function startSaveToChat(event, keep) {
         : "Streaming chunks straight into Kiln Chat\u2026");
       renderAll();
 
-      // 2. Fetch and send chunks. The chunk size adapts (4 MB, stepping down to
-      // 2 MB and 1 MB when a fetch stalls or fails), and one chunk is prefetched
-      // while Chat stores the previous one.
+      // 2. Fetch and send chunks. A small sliding window (up to 3 chunks, 24 MB
+      //    in flight) keeps fetches overlapping the tunnel latency while Chat
+      //    stores the previous chunk. Chunk size adapts: starts at 4 MB, shrinks
+      //    to 2 MB and 1 MB on slow or failing fetches, grows to 8 MB after fast ones.
       let chunkSize = CHUNK_BYTES;
       let fastStreak = 0;
       const shrink = () => { if (chunkSize > CHUNK_MIN_BYTES) { chunkSize = Math.max(CHUNK_MIN_BYTES, Math.floor(chunkSize / 2)); st.chunk = chunkSize; } };
-      const fetchChunk = async (start) => {
+      const fetchChunk = async (start, end) => {
         let attempt = 0;
         for (;;) {
           attempt += 1;
-          const size = Math.min(chunkSize, total - start);
-          const end = start + size - 1;
           const t0 = performance.now();
           try {
             const buf = await fetchModelChunk(modelUrl, start, end, total);
@@ -5154,7 +5200,7 @@ function startSaveToChat(event, keep) {
             if (took > XFER_TIMING.stallMs) { fastStreak = 0; shrink(); }
             else {
               fastStreak += 1;
-              if (fastStreak >= 4 && chunkSize < CHUNK_BYTES) { chunkSize = Math.min(CHUNK_BYTES, chunkSize * 2); st.chunk = chunkSize; fastStreak = 0; }
+              if (fastStreak >= 4 && chunkSize < CHUNK_MAX_BYTES) { chunkSize = Math.min(CHUNK_MAX_BYTES, chunkSize * 2); st.chunk = chunkSize; fastStreak = 0; }
             }
             return buf;
           } catch (err) {
@@ -5172,11 +5218,27 @@ function startSaveToChat(event, keep) {
           }
         }
       };
-      const prefetch = (start) => {
-        if (start >= total || st.status !== "busy") return null;
-        const p = fetchChunk(start);
-        p.catch(() => {}); // a superseded prefetch must not surface as an unhandled rejection
-        return { start, promise: p };
+      // Fetch window: ranges are started in order and consumed in order, so the
+      // bytes are always sent to Chat in sequence. A prefetched failure is only
+      // awaited when its turn comes (its catch is attached now to avoid noise).
+      const win = [];
+      // The window starts with one fetch so the first chunk measures the link
+      // before the rest are started in parallel (a slow link shrinks first).
+      let winTarget = 1;
+      const winBytes = () => win.reduce((n, w) => n + (w.end - w.start + 1), 0);
+      const clearWin = () => { for (const w of win) w.promise.catch(() => {}); win.length = 0; };
+      const fillWin = (from) => {
+        if (st.status !== "busy") return;
+        let next = win.length ? win[win.length - 1].end + 1 : from;
+        while (next < total && win.length < winTarget && win.length < XFER_WINDOW_MAX) {
+          const size = Math.min(chunkSize, total - next);
+          if (winBytes() + size > XFER_WINDOW_BYTES_MAX && win.length > 0) break;
+          const start = next, end = next + size - 1;
+          const promise = fetchChunk(start, end);
+          promise.catch(() => {});
+          win.push({ start, end, promise });
+          next = end + 1;
+        }
       };
       // Ask Chat whether it is alive and where it really is (used when an ACK times out).
       const pingChat = async () => {
@@ -5184,20 +5246,23 @@ function startSaveToChat(event, keep) {
           return await ask({ type: "KILN_IMPORT_PING", session }, ["KILN_IMPORT_ACK", "KILN_IMPORT_DONE"], [], XFER_TIMING.pingMs);
         } catch { return null; }
       };
-      let ahead = prefetch(offset);
+      keepAwake();
+      fillWin(offset);
       while (offset < total) {
         if (st.status !== "busy") return;
-        if (!ahead || ahead.start !== offset) ahead = prefetch(offset);
-        const got = ahead;
-        ahead = null;
+        if (!win.length || win[0].start !== offset) { clearWin(); fillWin(offset); }
+        const got = win.shift();
+        if (!got) throw new Error("the training session could not queue the next chunk.");
         let buffer;
-        try { buffer = await got.promise; } catch (err) { if (st.status === "busy") throw err; return; }
+        try { buffer = await got.promise; } catch (err) { clearWin(); if (st.status === "busy") throw err; return; }
         if (st.status !== "busy") return;
         const start = got.start;
         let len = buffer.byteLength;
         if (!(len > 0) || start + len > total) throw new Error("the training session sent an invalid chunk.");
-        // Fetch the following chunk while Chat stores this one (bounded: one ahead).
-        ahead = prefetch(start + len);
+        // The link answered: widen the window (up to 3 fetches) and keep it
+        // topped up while Chat stores this chunk.
+        winTarget = XFER_WINDOW_MAX;
+        fillWin(start + len);
         let stored = 0;
         for (let tries = 0; ; tries += 1) {
           if (st.status !== "busy") return;
@@ -5227,10 +5292,11 @@ function startSaveToChat(event, keep) {
           renderAll();
           await new Promise((r) => setTimeout(r, Math.min(4000, XFER_TIMING.retryMs * Math.pow(2, tries))));
           if (st.status !== "busy") return;
-          buffer = await fetchChunk(start);
+          buffer = await fetchChunk(start, start + len - 1);
           len = buffer.byteLength;
         }
         offset = Math.min(total, Math.max(stored, start + 1));
+        if (offset < total && (!win.length || win[0].start !== offset)) { clearWin(); fillWin(offset); }
         noteXferSaved(st, offset);
         paintSoon();
         const noteEl = document.querySelector('.jb-file-note[data-keep="' + key + '"]');

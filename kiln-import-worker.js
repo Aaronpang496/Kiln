@@ -7,16 +7,26 @@
 // main thread instead.
 //
 // Messages in : { id, op, ... }   (buffers arrive transferred, never copied)
-//   open  { dir, file, keep }   get the file, keep existing bytes when resuming
-//   write { position, buffer }  write one chunk at its byte offset, flush
+//   open  { dir, file, keep, total }  get the file, keep existing bytes when
+//                               resuming, pre-grow to `total` once when known
+//   write { position, buffer }  write one chunk at its byte offset, flush,
+//                               and fold the bytes into the running SHA-256
 //   close {}                    finish the file (flush + close)
 //   abort {}                    stop without deleting what is already written
-//   hash  {}                    SHA-256 + size of the whole file
+//   hash  {}                    SHA-256 + size of the whole file (instant when
+//                               every byte was hashed as it was written)
 //   remove { dir, file }        delete a file (quarantine / cleanup)
 // Messages out: { id, ok: true, ... } or { id, ok: false, error }
 "use strict";
 
 let S = null; // the open file: { dir, handle, mode, sync, writable }
+let LAST = null; // the just-closed file: { handle }, kept so hash can run after close
+// Running SHA-256 of bytes written strictly in order from offset 0, so the
+// finished file never has to be read back at 99% (a 379 MB read on iPad costs
+// seconds in the worst moment). Any out-of-order or repeated write drops it
+// and hashFile() falls back to streaming the file in 1 MB slices.
+let HS = null; // { st: sha256 state, at: next expected offset }
+let TOTAL = 0; // the size the open file was pre-grown to (0 when unknown)
 
 const SHA256_K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -88,9 +98,13 @@ async function closeFile() {
   const cur = S;
   S = null;
   if (!cur) return;
+  // Remember the handle: Chat hashes the finished file right after close, and
+  // the closed sync handle can no longer be read, so hashFile() falls back to
+  // handle.getFile() streaming.
+  LAST = { handle: cur.handle, buf: cur.buf || null };
   if (cur.mode === "sync") {
     try { cur.sync.flush(); } catch (e) { /* already flushed */ }
-    cur.sync.close();
+    try { cur.sync.close(); } catch (e) { /* already closed */ }
   } else if (cur.writable) {
     await cur.writable.close();
   }
@@ -99,6 +113,7 @@ async function abortFile() {
   const cur = S;
   S = null;
   if (!cur) return;
+  LAST = { handle: cur.handle, buf: cur.buf || null };
   try {
     if (cur.mode === "sync") cur.sync.close();
     else if (cur.writable) await cur.writable.abort();
@@ -107,6 +122,9 @@ async function abortFile() {
 
 async function openFile(m) {
   if (S) await closeFile();
+  LAST = null;
+  HS = null;
+  TOTAL = Number(m.total) > 0 ? Math.floor(Number(m.total)) : 0;
   const root = await navigator.storage.getDirectory();
   const dir = await root.getDirectoryHandle(m.dir, { create: true });
   const handle = await dir.getFileHandle(m.file, { create: true });
@@ -114,7 +132,18 @@ async function openFile(m) {
     // Workers-only fast path (Chrome, Safari 15.2+): synchronous positioned
     // writes to the real file, no writable stream in the way.
     const sync = await handle.createSyncAccessHandle();
-    if (!m.keep) { try { sync.truncate(0); } catch (e) { /* new file is empty already */ } }
+    const total = Number(m.total) > 0 ? Math.floor(Number(m.total)) : 0;
+    if (total > 0) {
+      // Pre-grow once: fewer extent changes while the big file streams in. On
+      // resume the committed prefix is kept; Chat still resumes from its
+      // receipt, never from the file size.
+      try {
+        if (!m.keep) sync.truncate(0);
+        if (sync.getSize() < total) sync.truncate(total);
+      } catch (e) { /* truncate not supported: plain writes still work */ }
+    } else if (!m.keep) {
+      try { sync.truncate(0); } catch (e) { /* new file is empty already */ }
+    }
     S = { dir, handle, mode: "sync", sync };
     return { mode: "sync" };
   }
@@ -127,6 +156,19 @@ async function writeChunk(m) {
   if (!S) throw new Error("no model file is open");
   const bytes = new Uint8Array(m.buffer);
   if (!(bytes.byteLength > 0)) return { written: 0 };
+  // Fold the chunk into the running hash only when it lands exactly where the
+  // previous one ended (the normal, in-order stream). Anything else disables
+  // the shortcut for this file; the bytes are still written either way.
+  if (HS && HS.at === m.position) {
+    sha256Update(HS.st, bytes);
+    HS.at += bytes.byteLength;
+  } else if (!HS && m.position === 0) {
+    HS = { st: sha256Init(), at: 0 };
+    sha256Update(HS.st, bytes);
+    HS.at = bytes.byteLength;
+  } else {
+    HS = null;
+  }
   if (S.mode === "sync") {
     let done = 0;
     while (done < bytes.byteLength) {
@@ -142,20 +184,38 @@ async function writeChunk(m) {
 }
 
 async function hashFile() {
-  if (!S) throw new Error("no model file is open");
+  const cur = S;
+  const closed = !cur ? LAST : null;
+  const handle = cur ? cur.handle : (closed && closed.handle);
+  if (!handle) throw new Error("no model file is open");
+  // Fast path: every byte was hashed as it was written and nothing else is in
+  // the file. Confirm the size when the browser can tell us cheaply.
+  if (HS) {
+    // When the file was pre-grown to the expected total and every byte up to
+    // it was hashed as it landed, nothing else can be in the file: no probe.
+    let size = TOTAL > 0 && HS.at === TOTAL ? TOTAL : -1;
+    if (size < 0) {
+      try {
+        size = cur && cur.sync ? cur.sync.getSize() : ((await handle.getFile()).size || 0);
+      } catch (e) { size = HS.at; }
+    }
+    if (HS.at === size) return { sha256: sha256Hex(HS.st), size };
+  }
   const st = sha256Init();
-  if (S.mode === "sync") {
-    const size = S.sync.getSize();
+  if (cur && cur.mode === "sync" && cur.sync) {
+    // Still open with a sync access handle: read it directly, 1 MB at a time.
+    const size = cur.sync.getSize();
     const scratch = new Uint8Array(1024 * 1024);
     for (let at = 0; at < size;) {
-      const n = S.sync.read(scratch, { at });
+      const n = cur.sync.read(scratch, { at });
       if (!(n > 0)) break;
       sha256Update(st, scratch.subarray(0, n));
       at += n;
     }
     return { sha256: sha256Hex(st), size };
   }
-  const file = await S.handle.getFile();
+  // Closed (or writable mode): stream the file in 1 MB slices, never all in RAM.
+  const file = await handle.getFile();
   const size = file.size || 0;
   for (let at = 0; at < size; at += 1024 * 1024) {
     const part = await file.slice(at, Math.min(size, at + 1024 * 1024)).arrayBuffer();
