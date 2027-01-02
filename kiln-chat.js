@@ -1,9 +1,9 @@
 /*! Kiln chat script - single-file bundle for index.html.
  *  Sections: site.config.js, models.js, chat.js.
  *  The wllama engine is the vendored pair index.js + wllama.wasm next to this file. */
-import { Wllama, LoggerWithoutDebug } from "./index.js?v=20270101b";
+import { Wllama, LoggerWithoutDebug } from "./index.js?v=20270101l";
 
-const APP_TAG = "20270101b"; // shown in the copied diagnostics, so a bug report says which build it came from
+const APP_TAG = "20270101l"; // shown in the copied diagnostics, so a bug report says which build it came from
 
 /* ============================================================
    site.config.js
@@ -1473,21 +1473,28 @@ function applyTrainedPrompt(entry) {
 // before the next one is sent, so the whole model is never held in memory.
 // The partial file, its chunk receipt (offsets + CRC32) and the expected
 // SHA-256 survive a dropped link, a locked screen or a reload: the next BEGIN
-// for the same key checks the last committed chunk and resumes at that byte
-// boundary. The finished file is only listed after its SHA-256 matches, and a
-// mismatched copy is deleted (quarantined) instead of being kept.
+// for the same key resumes from the last byte that is both recorded AND on
+// disk. The receipt's `safe` field is the flushed prefix (the writer flushes
+// every ~32 MB and on pause); anything beyond it is re-checked chunk by chunk
+// against its CRC32 and the byte offset rolls back to the first damaged chunk.
+// The finished file is only listed after its SHA-256 matches. A mismatched
+// copy is re-checked the same way: if the damage can be pinned to a chunk the
+// file is kept and rolled back to that boundary so the next Open in Kiln
+// repairs just the tail; only when nothing can be trusted is it removed.
 // Older Train tabs that still send the whole-file KILN_IMPORT_GGUF keep working.
 // Leave the import pending record alone in v1 (found under the old key) is
 // handled by clearPendingImport; the v2 record is the chunk map + offset receipt:
-//   { v: 2, key (runId:name), id, file, loaded (bytesCommitted), total, name, sys,
-//     sha256 (expected, "" if the session did not send one), chunks: [[offset, length, crc32], ...] }
-// Every acknowledged chunk adds one [offset, length, crc32] entry, so a resume
-// trusts the recorded byte boundary (not the raw file size) and re-checks the
-// last committed chunk before continuing from it.
+//   { v: 2, key (runId:name), id, file, loaded (bytes written), safe (bytes
+//     flushed to disk), total, name, sys, sha256 (expected, "" if none),
+//     chunks: [[offset, length, crc32], ...] }
+// Every acknowledged chunk adds one [offset, length, crc32] entry. Receipts
+// from older builds have no `safe` field; they are treated as safe = 0 and the
+// recorded chunks are verified forwards before anything is reused.
 const IMPORT_PENDING_KEY = "kiln.import.pending.v2";
 const IMPORT_PENDING_KEY_V1 = "kiln.import.pending.v1";
 const IMPORT_MAX_CHUNK = 16 * 1024 * 1024; // sanity cap; the Train page sends 1-4 MB chunks
 const IMPORT_RECEIPT_MAX = 512; // newest chunk receipts kept for resume verification
+const IMPORT_IDLE_MS = 5 * 60 * 1000; // pause an import after 5 min with no chunks (frees the tab lock)
 
 // ---- CRC32: cheap per-chunk checksum for the resume receipt ----
 const IMPORT_CRC_TABLE = (() => {
@@ -1588,7 +1595,7 @@ function importWorkerInfo() {
     return { url: new URL("kiln-import-worker.js" + tag, base).href, dir };
   } catch { return null; }
 }
-function workerImportSink(worker, dir, file, keep) {
+function workerImportSink(worker, dir, file, keep, total) {
   let seq = 0;
   const waiting = new Map();
   worker.onmessage = (e) => {
@@ -1612,10 +1619,20 @@ function workerImportSink(worker, dir, file, keep) {
   });
   return {
     mode: "worker",
-    async open() { await call({ op: "open", dir, file, keep: !!keep }); return this; },
-    async write(offset, buffer) { await call({ op: "write", position: offset, buffer }, [buffer]); },
+    // flushedAt: bytes [0, flushedAt) of a resumed file are already on disk.
+    async open(flushedAt) { const r = await call({ op: "open", dir, file, keep: !!keep, total: Number(total) || 0, flushedAt: Number(flushedAt) || 0 }); this.safe = Number(r.safe) || 0; return this; },
+    // Resolves to { written, safe }: `safe` is the byte offset up to which the
+    // worker has flushed the file to disk (the only offset a crash can trust).
+    async write(offset, buffer) { const r = await call({ op: "write", position: offset, buffer }, [buffer]); return { written: Number(r.written) || 0, safe: Number(r.safe) || 0 }; },
+    async flush() { const r = await call({ op: "flush" }); this.safe = Math.max(this.safe || 0, Number(r.safe) || 0); return this.safe; },
     async close() { await call({ op: "close" }); },
-    async abort() { try { await call({ op: "abort" }); } catch { /* already gone */ } },
+    async abort() {
+      try {
+        const r = await call({ op: "abort" });
+        this.safe = Math.max(this.safe || 0, Number(r.safe) || 0);
+      } catch { /* already gone */ }
+      return this.safe || 0;
+    },
     async hash() { const r = await call({ op: "hash" }); return { sha256: r.sha256, size: r.size }; },
     terminate() { try { worker.terminate(); } catch { /* already gone */ } },
   };
@@ -1623,17 +1640,36 @@ function workerImportSink(worker, dir, file, keep) {
 function mainImportSink(handle, keep) {
   let writable = null;
   let closed = false;
+  // Running SHA-256 for bytes written strictly in order (same idea as the
+  // worker): the finished file is not read back unless a write was out of order.
+  let hs = null;
   return {
     mode: "main",
     async open() { writable = await handle.createWritable(keep ? { keepExistingData: true } : {}); return this; },
+    // A writable stream commits nothing until close(), so `safe` is always the
+    // offset the sink opened at (already verified on disk when resuming).
     async write(offset, buffer) {
       if (closed || !writable) throw new Error("the model file is closed.");
+      const len = buffer && typeof buffer.byteLength === "number" ? buffer.byteLength : 0;
+      if (hs && hs.at === offset) {
+        sha256Update(hs.st, new Uint8Array(buffer));
+        hs.at += len;
+      } else if (!hs && offset === 0) {
+        hs = { st: sha256Init(), at: 0 };
+        sha256Update(hs.st, new Uint8Array(buffer));
+        hs.at = len;
+      } else {
+        hs = null;
+      }
       await writable.write({ type: "write", position: offset, data: buffer });
+      return { written: len, safe: this.safe || 0 };
     },
+    async flush() { return this.safe || 0; },
     async close() { if (closed) return; closed = true; if (writable) await writable.close(); },
-    async abort() { if (closed) return; closed = true; try { if (writable) await writable.abort(); } catch { /* already closed */ } },
+    async abort() { if (closed) return this.safe || 0; closed = true; try { if (writable) await writable.close(); } catch { /* already closed */ } return this.safe || 0; },
     async hash() {
       const file = await handle.getFile();
+      if (hs && hs.at === (file.size || 0)) return { sha256: sha256Hex(hs.st), size: file.size || 0 };
       const size = file.size || 0;
       const st = sha256Init();
       for (let at = 0; at < size; at += 1024 * 1024) {
@@ -1646,25 +1682,50 @@ function mainImportSink(handle, keep) {
     terminate() {},
   };
 }
-async function openImportSink({ file, keep, handle }) {
+async function openImportSink({ file, keep, handle, total, flushedAt }) {
+  const start = Math.max(0, Math.floor(Number(flushedAt) || 0));
   const info = importWorkerInfo();
   if (info) {
     let worker = null;
     try {
       worker = new Worker(info.url);
-      const sink = workerImportSink(worker, info.dir, file, keep).open();
+      const sink = workerImportSink(worker, info.dir, file, keep, total).open(start);
       return await sink;
     } catch (err) {
       try { if (worker) worker.terminate(); } catch { /* already gone */ }
       // fall through to the main-thread writer
     }
   }
-  return mainImportSink(handle, keep).open();
+  const sink = mainImportSink(handle, keep);
+  await sink.open();
+  sink.safe = start;
+  return sink;
 }
 
 function cleanImportSha(raw) {
   const s = String(raw || "").trim().toLowerCase();
   return /^[0-9a-f]{64}$/.test(s) ? s : "";
+}
+// Check recorded chunks forwards from `from` (a chunk boundary) by reading each
+// one back from the stored file and comparing its CRC32. Stops at the first
+// chunk that cannot be read, has a gap before it, or no longer matches.
+// Returns { at: end of the verified prefix, bad: stopped on a damaged chunk }.
+// Yields every few reads so a large check does not freeze the chat UI.
+async function verifyRecordedChunks(file, chunks, from, to) {
+  let at = from;
+  let reads = 0;
+  for (const c of chunks) {
+    const off = c[0], len = c[1], crc = c[2] >>> 0;
+    if (off + len <= at) continue; // already covered by the verified prefix
+    if (off !== at || off + len > to) return { at, bad: false }; // gap or overlap: cannot vouch further
+    let got = -1;
+    try { got = importCrc32(new Uint8Array(await file.slice(off, off + len).arrayBuffer())); } catch { got = -1; }
+    if (got !== crc) return { at, bad: true };
+    at = off + len;
+    reads += 1;
+    if (reads % 8 === 0) await new Promise((r) => setTimeout(r, 0));
+  }
+  return { at, bad: false };
 }
 function readPendingImport() {
   try {
@@ -1715,7 +1776,35 @@ function setupStudioImport() {
     try { if (how === "abort") await sink.abort(); else if (how === "close") await sink.close(); } catch { /* already closed */ }
     try { sink.terminate(); } catch { /* already gone */ }
   };
+  // Keep the screen awake while a model is being saved: Safari auto-locks an
+  // idle iPad/iPhone and suspends the tab mid-copy. Released whenever the save
+  // finishes, fails, or is cancelled (endUi runs on every one of those paths).
+  let wake = null, wakeWanted = false;
+  const onWakeVisible = () => {
+    if (wakeWanted && !wake && typeof document !== "undefined" && document.visibilityState === "visible") keepAwake();
+  };
+  const keepAwake = async () => {
+    if (wakeWanted) return;
+    wakeWanted = true;
+    try { if (typeof document !== "undefined") document.addEventListener("visibilitychange", onWakeVisible); } catch { /* ignore */ }
+    try {
+      if (typeof navigator !== "undefined" && navigator.wakeLock && typeof navigator.wakeLock.request === "function") {
+        const w = await navigator.wakeLock.request("screen");
+        if (!wakeWanted) { try { w.release(); } catch { /* gone */ } return; }
+        wake = w;
+        w.addEventListener?.("release", () => { if (wake === w) wake = null; });
+      }
+    } catch { wake = null; }
+  };
+  const releaseAwake = () => {
+    wakeWanted = false;
+    const w = wake;
+    wake = null;
+    try { if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onWakeVisible); } catch { /* ignore */ }
+    try { if (w) w.release().catch(() => {}); } catch { /* already gone */ }
+  };
   const beginUi = (label, total, session) => {
+    keepAwake();
     state.busy = "loading";
     state.load = {
       id: null, name: label, fromCache: false, local: false, mode: "save", controller: new AbortController(), samples: [],
@@ -1725,6 +1814,7 @@ function setupStudioImport() {
     renderAll();
   };
   const endUi = () => {
+    releaseAwake();
     state.busy = null;
     state.load = null;
     state.progress.delete("__save__");
@@ -1744,21 +1834,71 @@ function setupStudioImport() {
     notifyTrain({ type: "KILN_IMPORT_PROGRESS", loaded: cur.offset, total: cur.total, name: cur.label, session: cur.session });
   };
 
+  // If the Train tab goes quiet (closed, asleep, or the export changed under
+  // it), pause the import after IMPORT_IDLE_MS so the tab lock is freed and the
+  // partial is kept for a resume. Every chunk re-arms this timer.
+  const armImportIdle = (cur) => {
+    try { clearTimeout(cur.idleTimer); } catch { /* ignore */ }
+    cur.idleTimer = setTimeout(() => {
+      if (active === cur) failImport(cur, new Error("the Train page stopped sending (no chunks for 5 minutes)."), false).catch(() => {});
+    }, IMPORT_IDLE_MS);
+  };
+
+  // When the tab is hidden or about to go away (phone lock, app switch, reload),
+  // ask the writer to flush what it has and record that honest offset, so a
+  // sudden kill loses as little as possible. Correctness never depends on this:
+  // bytes past the recorded safe offset are re-checked against their chunk
+  // CRCs on the next resume anyway.
+  const flushActive = () => {
+    const cur = active;
+    if (!cur || !cur.sink || typeof cur.sink.flush !== "function") return;
+    let p = null;
+    try { p = cur.sink.flush(); } catch { return; }
+    Promise.resolve(p).then((safe) => {
+      const s = Math.max(0, Math.min(cur.offset, Number(safe) || 0));
+      if (active !== cur || !(s > cur.safe)) return;
+      cur.safe = s;
+      cur.rec.safe = s;
+      cur.rec.at = Date.now();
+      writePendingImport(cur.rec);
+    }).catch(() => {});
+  };
+  try {
+    if (typeof document !== "undefined" && document.addEventListener) {
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushActive(); });
+    }
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("pagehide", flushActive);
+      window.addEventListener("beforeunload", flushActive);
+    }
+  } catch { /* ignore */ }
+
   // Stop an import without losing the bytes already in OPFS. The partial file
   // and its receipt stay so the next BEGIN can resume from the same boundary.
   async function failImport(cur, rawError, dropPartial) {
     if (cur) detachAbort(cur);
     if (cur && active === cur) active = null;
+    try { clearTimeout(cur?.idleTimer); } catch { /* ignore */ }
+    try { cur?.lock?.release(); } catch { /* ignore */ }
     const why = friendlyError(rawError);
     if (cur) {
       const sink = cur.sink;
       cur.sink = null;
-      if (sink) await stopSink(sink, "abort");
+      if (sink) {
+        // abort() flushes what it can and reports the honest on-disk offset, so
+        // a paused transfer resumes from the flushed prefix and only re-checks
+        // the few unflushed chunks that follow it.
+        try {
+          const safe = await sink.abort();
+          if (Number(safe) > cur.safe) cur.safe = Math.min(cur.offset, Number(safe));
+        } catch { /* already gone */ }
+      }
       if (dropPartial) {
         try { await dropSaveTarget(cur.target); } catch { /* already gone */ }
         clearPendingImport(cur.target.file);
       } else {
         cur.rec.loaded = cur.offset;
+        cur.rec.safe = Math.max(0, Math.min(cur.safe || 0, cur.offset));
         cur.rec.chunks = cur.chunks;
         cur.rec.at = Date.now();
         writePendingImport(cur.rec);
@@ -1768,13 +1908,48 @@ function setupStudioImport() {
     if (cur) {
       setNotice(`Transfer paused at ${formatSize(cur.offset)} of ${formatSize(cur.total)}: ${why} The bytes received so far are kept — press Open in Kiln on the Train tab to continue where it stopped.`, "warn");
     }
-    notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: why, name: cur ? cur.label : "My model", offset: cur ? cur.offset : 0, total: cur ? cur.total : 0, session: cur ? cur.session : "" });
+    notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: why, name: cur ? cur.label : "My model", offset: dropPartial || !cur ? 0 : cur.offset, total: cur ? cur.total : 0, session: cur ? cur.session : "" });
+  }
+
+  // The assembled file is damaged (checksum or size). Instead of throwing the
+  // whole copy away, pin the damage to a chunk: re-read the recorded chunks in
+  // order and stop at the first one that cannot be read or fails its CRC32.
+  // Every verified byte before it is kept and recorded as the new resume point,
+  // so the next Open in Kiln re-sends only the tail. Returns the kept offset,
+  // or 0 when the damage cannot be pinned (the caller then removes the copy).
+  async function rollBackDamaged(cur) {
+    let rollback = 0;
+    let localized = false;
+    try {
+      const file = await cur.handle.getFile();
+      const fsize = file.size || 0;
+      const claimed = Math.max(0, Math.min(Number(cur.rec.loaded) || 0, cur.total));
+      const limit = Math.min(claimed, fsize, cur.total);
+      const recChunks = (cur.chunks || []).filter((c) => Array.isArray(c) && c.length === 3 && c[1] > 0 && c[0] >= 0 && c[0] + c[1] <= limit);
+      if (recChunks.length) {
+        const v = await verifyRecordedChunks(file, recChunks, recChunks[0][0], limit);
+        rollback = Math.max(0, Math.min(limit, v.at));
+        // A bad chunk, a short file, or a receipt that does not reach the
+        // claimed end all say where the trustworthy bytes stop.
+        localized = v.bad || limit < claimed || rollback < limit;
+      }
+    } catch { localized = false; }
+    if (!localized || !(rollback > 0)) return 0;
+    const kept = (cur.chunks || []).filter((c) => Array.isArray(c) && c.length === 3 && c[0] + c[1] <= rollback);
+    cur.rec.loaded = rollback;
+    cur.rec.safe = Math.max(0, Math.min(rollback, typeof cur.rec.safe === "number" ? cur.rec.safe : 0));
+    cur.rec.chunks = kept;
+    cur.rec.at = Date.now();
+    writePendingImport(cur.rec);
+    return rollback;
   }
 
   async function completeImport(cur, origin) {
     if (active !== cur) return;
     detachAbort(cur);
     active = null;
+    try { clearTimeout(cur.idleTimer); } catch { /* ignore */ }
+    try { cur.lock?.release(); } catch { /* ignore */ }
     const sink = cur.sink;
     cur.sink = null;
     // 1. Finish the file and check its size.
@@ -1789,20 +1964,72 @@ function setupStudioImport() {
       return;
     }
     // 2. Whole-file checksum against the one the training session sent (if it
-    //    sent one). A mismatch quarantines only this file: it is deleted and
-    //    never listed, and the sender is told so it can offer a fresh send.
+    //    sent one). Only a hash that was actually computed and differs deletes
+    //    the file (quarantine). A hash that could not be computed is not
+    //    corruption: the finished copy is kept and saved with a warning after
+    //    checking its size and GGUF header, so a browser quirk can never wipe a
+    //    completed model. The hash streams the file in 1 MB slices (worker or
+    //    main thread), never holding the whole model in memory.
+    let checksumState = "";
+    let checksumNote = "";
     if (cur.sha256) {
-      let got = null;
-      try { got = await sink.hash(); } catch { got = null; }
-      if (sink) { try { sink.terminate(); } catch { /* gone */ } }
-      if (!got || String(got.sha256 || "").toLowerCase() !== cur.sha256) {
+      let hashErr = "";
+      const tryHash = async (hasher) => {
+        if (!hasher) return "";
+        try {
+          const r = await hasher.hash();
+          const h = String((r && r.sha256) || "").toLowerCase();
+          if (/^[0-9a-f]{64}$/.test(h)) return h;
+          hashErr = "the hasher returned no checksum";
+        } catch (err) { hashErr = String((err && err.message) || err); }
+        return "";
+      };
+      let actual = "";
+      if (sink) {
+        actual = await tryHash(sink);
+        try { sink.terminate(); } catch { /* gone */ }
+      }
+      if (!actual) {
+        // Second chance: hash the closed file on the main thread straight from OPFS.
+        if (typeof diagLog === "function") diagLog("import.hash.retry", { error: hashErr.slice(0, 120) });
+        actual = await tryHash(mainImportSink(cur.handle, false));
+      }
+      if (actual && actual !== cur.sha256) {
+        if (typeof diagLog === "function") diagLog("import.hash.mismatch", { got: actual.slice(0, 12), want: cur.sha256.slice(0, 12) });
+        // Try to keep the verified prefix: the receipt rolls back to the first
+        // damaged chunk and the next Open in Kiln re-sends only the tail.
+        let rollback = 0;
+        try { rollback = await rollBackDamaged(cur); } catch { rollback = 0; }
+        if (rollback > 0) {
+          endUi();
+          const why = `its checksum did not match the one the training session sent. The copy was kept and rolled back to ${formatSize(rollback)} \u2014 the first damaged part \u2014 so the next Open in Kiln repairs only the rest instead of starting over.`;
+          setNotice(`${cur.label}.gguf did not pass its checksum check: ${why}`, "warn");
+          notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: "Checksum mismatch: " + why, name: cur.label, offset: rollback, total: cur.total, session: cur.session, checksum: "mismatch" });
+          return;
+        }
+        // The damage cannot be pinned to a chunk: remove the copy so the next
+        // attempt starts clean.
         try { await dropSaveTarget(cur.target); } catch { /* already gone */ }
         clearPendingImport(cur.target.file);
         endUi();
-        const why = got ? "its checksum did not match the one the training session sent, so the damaged copy was removed." : "its checksum could not be checked, so the copy was removed.";
+        const why = "its checksum did not match the one the training session sent, so the damaged copy was removed.";
         setNotice(`${cur.label}.gguf did not pass its checksum check: ${why} Press Open in Kiln on the Train tab to send it again, or use Download .gguf there.`, "warn");
         notifyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: "Checksum mismatch: " + why, name: cur.label, offset: 0, total: cur.total, session: cur.session, checksum: "mismatch" });
         return;
+      }
+      if (actual) {
+        checksumState = "verified";
+      } else {
+        checksumState = "unchecked";
+        if (typeof diagLog === "function") diagLog("import.hash.unavailable", { error: hashErr.slice(0, 120) });
+        let magicOk = false;
+        try {
+          const head = new Uint8Array(await (await cur.handle.getFile()).slice(0, 4).arrayBuffer());
+          magicOk = head.length === 4 && head[0] === 0x47 && head[1] === 0x47 && head[2] === 0x55 && head[3] === 0x46;
+        } catch { magicOk = false; }
+        checksumNote = magicOk
+          ? "Kiln could not recompute this model's checksum in this browser, so it was saved unchecked — the file has the right size and starts with the GGUF header."
+          : "Kiln could not recompute this model's checksum in this browser, so it was saved unchecked — the file has the right size, but its header did not look like a GGUF. Ask it one test question before keeping it.";
       }
     } else if (sink) {
       try { sink.terminate(); } catch { /* gone */ }
@@ -1821,11 +2048,40 @@ function setupStudioImport() {
       return;
     }
     endUi();
-    notifyTrain({ type: "KILN_IMPORT_DONE", ok: true, bytes: saved.bytes || cur.total, name: saved.name, session: cur.session });
+    notifyTrain({ type: "KILN_IMPORT_DONE", ok: true, bytes: saved.bytes || cur.total, name: saved.name, session: cur.session, checksum: checksumState });
     rememberTrainedPrompt(saved, cur.sys);
     openSheet();
     toast(`${saved.name}.gguf saved from Kiln Studio!`);
-    setNotice(`${saved.name} is saved in Kiln (${formatSize(saved.bytes)}) and listed under Your models — it works without Colab, even offline.`, "ok", sysAction(saved));
+    const savedNote = `${saved.name} is saved in Kiln (${formatSize(saved.bytes)}) and listed under Your models — it works without Colab, even offline.`;
+    if (checksumNote) setNotice(savedNote + " " + checksumNote, "warn", sysAction(saved));
+    else setNotice(savedNote, "ok", sysAction(saved));
+  }
+
+  // Same-origin tab coordination: only one Kiln Chat tab writes an import at a
+  // time. Web Locks stays inside this origin (never used across the Colab
+  // tunnel) and is skipped quietly when the browser does not support it.
+  function takeImportLock() {
+    return new Promise((resolve) => {
+      let settled = false, releaseFn = null, timer = 0;
+      const finish = (v) => { if (settled) return; settled = true; clearTimeout(timer); resolve(v); };
+      try {
+        if (typeof navigator === "undefined" || !navigator.locks || typeof navigator.locks.request !== "function") {
+          finish({ ok: true, release() {} });
+          return;
+        }
+        const held = new Promise((r) => { releaseFn = r; });
+        // Never let a missing callback stall the import: after 1.5 s go ahead
+        // unlocked (the receipt + checksum checks still protect the file).
+        timer = setTimeout(() => finish({ ok: true, release() { try { releaseFn?.(); } catch { /* ignore */ } } }), 1500);
+        navigator.locks.request("kiln-import", { ifAvailable: true }, (lock) => {
+          if (!lock) { finish({ ok: false, release() {} }); return null; }
+          finish({ ok: true, release() { try { releaseFn?.(); } catch { /* ignore */ } } });
+          return held;
+        }).catch(() => finish({ ok: true, release() { try { releaseFn?.(); } catch { /* ignore */ } } }));
+      } catch {
+        finish({ ok: true, release() {} });
+      }
+    });
   }
 
   async function beginImport(data, origin) {
@@ -1835,6 +2091,11 @@ function setupStudioImport() {
     const key = String(data.key || "").slice(0, 240) || label;
     const total = Math.floor(Number(data.size) || 0);
     const wantedSha = cleanImportSha(data.sha256);
+    // A resumed copy is reused only when it is the SAME model: same key, same
+    // size, and (when both sides know it) the same fingerprint. A re-run that
+    // produced a different kiln_model.gguf never splices old bytes into a new one.
+    const recMatches = (r) => !!r && r.key === key && Number(r.total) === total
+      && !(wantedSha && cleanImportSha(r.sha256) && cleanImportSha(r.sha256) !== wantedSha);
     if (!(total > 0)) { refuse("The Train page did not say how large the model is.", origin, label, session); return; }
     if (!device.canSave) {
       refuse("This browser can't keep saved models between visits (private windows often block it).", origin, label, session);
@@ -1851,25 +2112,36 @@ function setupStudioImport() {
     if (active) {
       const prevSink = active.sink;
       active.sink = null;
+      if (prevSink) {
+        try {
+          const safe = await prevSink.abort();
+          if (Number(safe) > active.safe) active.safe = Math.min(active.offset, Number(safe));
+        } catch { /* already gone */ }
+      }
       active.rec.loaded = active.offset;
+      active.rec.safe = Math.max(0, Math.min(active.safe || 0, active.offset));
       active.rec.chunks = active.chunks;
       writePendingImport(active.rec);
-      if (prevSink) await stopSink(prevSink, "abort");
+      try { clearTimeout(active.idleTimer); } catch { /* ignore */ }
+      try { active.lock?.release(); } catch { /* ignore */ }
       active = null;
     }
     let rec = readPendingImport();
-    if (rec && !(rec.key === key && Number(rec.total) === total)) {
+    if (rec && !recMatches(rec)) {
       // A partial file for a different model is no longer useful.
       try { const dir = await myModelsDir(false); await dir.removeEntry(rec.file); } catch { /* already gone */ }
       clearPendingImport();
       rec = null;
     }
+    // Ask the browser to keep Kiln's storage instead of treating it as evictable
+    // cache (may be granted silently; a refusal or missing API is harmless).
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch { /* not supported */ }
     // Check free space early: filling the disk part-way wastes the whole transfer.
     // Only refuse when the browser reports a quota and there is clearly not enough
     // room for the bytes still to come (a resumed import only needs the remainder).
     try {
       let need = total;
-      if (rec && rec.key === key && Number(rec.total) === total) need = Math.max(0, total - Math.min(Number(rec.loaded) || 0, total));
+      if (recMatches(rec)) need = Math.max(0, total - Math.min(Number(rec.loaded) || 0, total));
       const est = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
       if (est && typeof est.quota === "number" && est.quota > 0) {
         const free = Math.max(0, est.quota - (Number(est.usage) || 0));
@@ -1881,36 +2153,59 @@ function setupStudioImport() {
         }
       }
     } catch { /* storage estimate unavailable: just try */ }
+    const lock = await takeImportLock();
+    if (!lock.ok) {
+      refuse("Another Kiln tab is already saving a model.", origin, label, session);
+      setNotice("Another Kiln tab is already saving a model to Kiln. Wait for that transfer to finish (or close that tab), then press Open in Kiln on the Train tab again.", "warn");
+      return;
+    }
     let target = null, sink = null, offset = 0, resumed = false, chunks = [], rolledBack = false;
-    if (rec && rec.key === key && Number(rec.total) === total) {
+    if (recMatches(rec)) {
       try {
         const dir = await myModelsDir(false);
         const handle = await dir.getFileHandle(rec.file);
         const file = await handle.getFile();
         const fsize = file.size || 0;
-        if (fsize > 0 && fsize <= total) {
-          // Resume from the recorded byte boundary, never from a guess: the
-          // receipt says which chunks were committed and how each one checked.
-          offset = Math.max(0, Math.min(Number(rec.loaded) || 0, fsize));
-          chunks = (rec.chunks || []).filter((c) => Array.isArray(c) && c.length === 3 && c[0] >= 0 && c[1] > 0 && c[0] + c[1] <= offset);
-          const last = chunks[chunks.length - 1];
-          if (last && last[0] + last[1] === offset) {
-            let crc = null;
-            try {
-              const bytes = new Uint8Array(await file.slice(last[0], offset).arrayBuffer());
-              crc = importCrc32(bytes);
-            } catch { crc = null; }
-            if (crc !== null && crc !== (last[2] >>> 0)) {
-              // The last committed chunk is damaged (torn write): step back to
-              // the start of that chunk and let the sender fill it again.
-              offset = last[0];
-              chunks.pop();
-              rolledBack = true;
+        let headOk = false;
+        if (fsize >= 4) {
+          try {
+            const h4 = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+            headOk = h4.length === 4 && h4[0] === 0x47 && h4[1] === 0x47 && h4[2] === 0x55 && h4[3] === 0x46;
+          } catch { headOk = false; }
+        }
+        if (fsize > 0 && !headOk) {
+          // Resume-safe prefix check: a partial that no longer starts with the
+          // GGUF header is quarantined, and the copy starts again from byte 0.
+          try { await dir.removeEntry(rec.file); } catch { /* already gone */ }
+          clearPendingImport();
+          rec = null;
+        } else if (fsize > 0 && fsize <= total) {
+          // Resume from the last byte that is both recorded AND on disk. The
+          // receipt's `safe` field is the flushed prefix, honest even after a
+          // sudden reload: bytes after it may have been lost, so each recorded
+          // chunk past it is re-read and checked against its CRC32, and the
+          // offset rolls back to the first damaged chunk. Receipts from older
+          // builds have no `safe` field, so nothing in them is trusted unchecked.
+          const claimed = Math.max(0, Math.min(Number(rec.loaded) || 0, total));
+          const limit = Math.min(claimed, fsize);
+          const safe = typeof rec.safe === "number" && isFinite(rec.safe) && rec.safe >= 0
+            ? Math.min(Math.floor(rec.safe), limit) : 0;
+          const all = (rec.chunks || []).filter((c) => Array.isArray(c) && c.length === 3 && c[0] >= 0 && c[1] > 0 && c[0] + c[1] <= limit);
+          offset = safe;
+          if (limit > safe) {
+            const tail = all.filter((c) => c[0] + c[1] > safe);
+            if (tail.length) {
+              const v = await verifyRecordedChunks(file, tail, safe, limit);
+              offset = Math.max(safe, Math.min(limit, v.at));
             }
           }
+          chunks = all.filter((c) => c[0] + c[1] <= offset);
+          rolledBack = offset < claimed;
           target = { id: rec.id, file: rec.file, dir, handle, rawName: label };
           resumed = offset > 0 || rolledBack;
-          if (offset < total) sink = await openImportSink({ file: rec.file, keep: true, handle });
+          // The worker starts its safe prefix at `offset`: everything before it
+          // is either flushed or just verified, everything after it is resent.
+          if (offset < total) sink = await openImportSink({ file: rec.file, keep: true, handle, total, flushedAt: offset });
         }
       } catch { target = null; sink = null; offset = 0; resumed = false; chunks = []; rolledBack = false; }
     }
@@ -1918,9 +2213,10 @@ function setupStudioImport() {
       clearPendingImport();
       try {
         target = await beginSaveTarget(label);
-        sink = await openImportSink({ file: target.file, keep: false, handle: target.handle });
+        sink = await openImportSink({ file: target.file, keep: false, handle: target.handle, total, flushedAt: 0 });
       } catch (err) {
         if (sink) await stopSink(sink, "abort");
+        try { lock.release(); } catch { /* ignore */ }
         refuse(friendlyError(err), origin, label, session);
         setNotice(`Couldn't start saving the model from the Train page: ${friendlyError(err)}`, "warn");
         return;
@@ -1929,13 +2225,17 @@ function setupStudioImport() {
       resumed = false;
       chunks = [];
     }
+    // `safe` is the byte offset up to which the file is flushed to disk. It
+    // starts at the verified resume point and only moves ahead when the writer
+    // reports a flush; the receipt stores both `loaded` and `safe`.
     const cur = {
-      key, session, label, sys, total, target, handle: target.handle, sink, offset, resumed, lastNotify: 0, chunks,
+      key, session, label, sys, total, target, lock, handle: target.handle, sink, offset, safe: offset, resumed, lastNotify: 0, chunks,
       sha256: wantedSha || (rec && rec.key === key ? cleanImportSha(rec.sha256) : ""),
-      rec: { v: 2, key, id: target.id, file: target.file, loaded: offset, total, name: label, sys, sha256: wantedSha || (rec && rec.key === key ? cleanImportSha(rec.sha256) : ""), chunks, at: Date.now() },
+      rec: { v: 2, key, id: target.id, file: target.file, loaded: offset, safe: offset, total, name: label, sys, sha256: wantedSha || (rec && rec.key === key ? cleanImportSha(rec.sha256) : ""), chunks, at: Date.now() },
     };
     active = cur;
     writePendingImport(cur.rec);
+    armImportIdle(cur);
     beginUi(label, total, session);
     // The loader's Cancel button aborts this controller: pause the import,
     // keep the bytes already in OPFS, and tell the Train tab to stop sending.
@@ -1975,11 +2275,23 @@ function setupStudioImport() {
       await failImport(cur, new Error("the Train page sent an invalid chunk."), false);
       return;
     }
+    // Byte 0 of a fresh transfer must be the GGUF header: a wrong artifact is
+    // refused before hundreds of MB move through the tunnel (a resumed copy
+    // already passed this check when its first chunk landed).
+    if (cur.offset === 0 && len >= 4) {
+      const head = buf instanceof ArrayBuffer ? new Uint8Array(buf, 0, 4) : new Uint8Array(buf.buffer, buf.byteOffset, 4);
+      if (head[0] !== 0x47 || head[1] !== 0x47 || head[2] !== 0x55 || head[3] !== 0x46) {
+        await failImport(cur, new Error("the file the Train page sent is not a GGUF model (its header is missing)."), true);
+        return;
+      }
+    }
     // The receipt checksum is taken before the buffer is transferred to the writer.
     let crc = 0;
     try { crc = importCrc32(buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)); } catch { crc = 0; }
+    let wroteSafe = 0;
     try {
-      await cur.sink.write(cur.offset, buf);
+      const wrote = await cur.sink.write(cur.offset, buf);
+      wroteSafe = Math.max(0, Math.min(cur.offset + len, Number(wrote && wrote.safe) || 0));
     } catch (err) {
       await failImport(cur, err, false);
       return;
@@ -1987,10 +2299,15 @@ function setupStudioImport() {
     cur.chunks.push([cur.offset, len, crc]);
     if (cur.chunks.length > IMPORT_RECEIPT_MAX) cur.chunks.shift();
     cur.offset += len;
+    // Only bytes the writer says are flushed count as safe in the receipt; the
+    // rest is re-checked against its chunk CRC on the next resume.
+    if (wroteSafe > cur.safe) cur.safe = wroteSafe;
     cur.rec.loaded = cur.offset;
+    cur.rec.safe = Math.max(0, Math.min(cur.safe, cur.offset));
     cur.rec.chunks = cur.chunks;
     cur.rec.at = Date.now();
     writePendingImport(cur.rec);
+    armImportIdle(cur);
     replyTrain({ type: "KILN_IMPORT_ACK", session: cur.session, offset: cur.offset, total: cur.total }, origin);
     if (cur.offset >= cur.total) {
       await completeImport(cur, origin);
@@ -2014,7 +2331,8 @@ function setupStudioImport() {
       if (active && (!session || session === active.session)) {
         replyTrain({ type: "KILN_IMPORT_ACK", session: active.session, offset: active.offset, total: active.total, ping: true }, origin);
       } else {
-        clearPendingImport();
+        // Keep the pending receipt: the next BEGIN resumes from it (a reloaded
+        // Chat tab must not throw away a partial that is still resumable).
         replyTrain({ type: "KILN_IMPORT_DONE", ok: false, error: "Kiln Chat is no longer receiving this model. Press Open in Kiln again on the Train tab to resume.", name: "", offset: 0, session, ping: true }, origin);
       }
       return;
@@ -3185,7 +3503,12 @@ function renderLoader() {
   if (!load) return;
   const saving = load.mode === "save";
   loaderEl.classList.toggle("is-save", saving);
-  loaderPct.hidden = !saving;
+  // The same big-percentage card as the transfer, for a model file being downloaded
+  // and prepared (its size is known, so the percentage is too).
+  const dl = !saving && !load.local && !load.fromCache ? state.progress.get(load.id) : null;
+  const showPct = saving || (!!dl && dl.total > 0);
+  loaderEl.classList.toggle("is-prep", showPct);
+  loaderPct.hidden = !showPct;
   if (saving) {
     loaderTitle.textContent = SAVE_TITLE;
     loaderText.textContent = SAVE_TEXT;
@@ -3210,22 +3533,26 @@ function renderLoader() {
     loaderCancel.hidden = true;
     return;
   }
-  loaderTitle.textContent = load.fromCache ? `Opening ${load.name}` : `Downloading ${load.name}`;
+  loaderTitle.textContent = load.fromCache ? `Opening ${load.name}` : `Preparing ${load.name}`;
   loaderText.textContent = load.fromCache
     ? "Loading from this browser's storage. No internet needed."
     : "One-time download. The model is kept in this browser, so next time it opens instantly and works offline.";
   loaderCancel.hidden = false;
   const progress = state.progress.get(load.id);
-  if (!load.fromCache && progress) {
+  if (!load.fromCache && progress && progress.total > 0) {
+    const pct = Math.max(0, Math.min(100, (progress.loaded / progress.total) * 100));
+    const shown = Math.min(100, Math.round(pct));
     loaderBar.classList.remove("is-indeterminate");
-    loaderFill.style.width = `${Math.max(1, Math.min(100, (progress.loaded / progress.total) * 100))}%`;
+    loaderFill.style.width = `${Math.max(1, pct)}%`;
+    loaderPct.textContent = `${shown}%`;
     const speed = speedText(load.samples, progress.loaded, progress.total);
-    loaderDetail.textContent = `${formatSize(progress.loaded)} of ${formatSize(progress.total)} · ${Math.round((progress.loaded / progress.total) * 100)}%${speed ? " · " + speed : ""}`;
-    loaderBar.setAttribute("aria-valuenow", String(Math.round((progress.loaded / progress.total) * 100)));
+    loaderDetail.textContent = `${formatSize(progress.loaded)} of ${formatSize(progress.total)} · ${shown}%${speed ? " · " + speed : ""}`;
+    loaderBar.setAttribute("aria-valuenow", String(shown));
   } else {
     loaderBar.classList.add("is-indeterminate");
     loaderFill.style.width = "";
     loaderDetail.textContent = "";
+    loaderPct.textContent = "0%";
     loaderBar.removeAttribute("aria-valuenow");
   }
 }
@@ -3233,13 +3560,15 @@ function renderLoader() {
 function paintLoader(loaded, total) {
   if (state.busy !== "loading" || !state.load || state.load.local) return;
   const pct = Math.max(0, Math.min(100, (loaded / total) * 100));
-  loaderTitle.textContent = `Downloading ${state.load.name}`;
+  const shown = Math.min(100, Math.round(pct));
+  loaderTitle.textContent = `Preparing ${state.load.name}`;
   loaderText.textContent = "One-time download. The model is kept in this browser, so next time it opens instantly and works offline.";
   loaderBar.classList.remove("is-indeterminate");
   loaderFill.style.width = `${Math.max(1, pct)}%`;
+  loaderPct.textContent = `${shown}%`;
   const speed = speedText(state.load.samples, loaded, total);
-  loaderDetail.textContent = `${formatSize(loaded)} of ${formatSize(total)} · ${Math.round(pct)}%${speed ? " · " + speed : ""}`;
-  loaderBar.setAttribute("aria-valuenow", String(Math.round(pct)));
+  loaderDetail.textContent = `${formatSize(loaded)} of ${formatSize(total)} · ${shown}%${speed ? " · " + speed : ""}`;
+  loaderBar.setAttribute("aria-valuenow", String(shown));
 }
 
 function paintSaveLoader(loaded, total) {
